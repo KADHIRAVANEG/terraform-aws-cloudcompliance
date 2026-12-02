@@ -47,23 +47,29 @@ runs:
       shell: bash
       run: |
         python -m pip install --upgrade pip
-        pip install "cloudcompliance>=2.0.0"
+        pip install "$GITHUB_ACTION_PATH"
 
     - name: Run CloudCompliance PR Check
       shell: bash
       env:
         GITHUB_TOKEN: ${{ inputs.github-token }}
         GITHUB_REPOSITORY: ${{ github.repository }}
+        CURRENT_STATE: ${{ inputs.tfstate-path }}
+        BASE_STATE: ${{ inputs.base-state-path }}
+        FRAMEWORK: ${{ inputs.framework }}
+        MIN_SCORE: ${{ inputs.min-score }}
+        FAIL_ON_REGRESSION: ${{ inputs.fail-on-regression }}
+        POST_COMMENT: ${{ inputs.post-comment }}
       run: |
-        CMD="cloudcompliance pr-check --current-state ${{ inputs.tfstate-path }} --framework ${{ inputs.framework }} --min-score ${{ inputs.min-score }}"
-        if [ -n "${{ inputs.base-state-path }}" ]; then
-          CMD="$CMD --base-state ${{ inputs.base-state-path }}"
+        CMD=(cloudcompliance pr-check --current-state "$CURRENT_STATE" --framework "$FRAMEWORK" --min-score "$MIN_SCORE")
+        if [ -n "$BASE_STATE" ]; then
+          CMD+=(--base-state "$BASE_STATE")
         fi
-        if [ "${{ inputs.fail-on-regression }}" = "true" ]; then
-          CMD="$CMD --fail-on-regression"
+        if [ "$FAIL_ON_REGRESSION" = "true" ]; then
+          CMD+=(--fail-on-regression)
         fi
-        if [ "${{ inputs.post-comment }}" = "true" ]; then
-          CMD="$CMD --post-comment"
+        if [ "$POST_COMMENT" = "true" ]; then
+          CMD+=(--post-comment)
         fi
-        CMD="$CMD --output-comment compliance-pr-comment.md"
-        eval "$CMD"
+        CMD+=(--output-comment compliance-pr-comment.md)
+        "${CMD[@]}"

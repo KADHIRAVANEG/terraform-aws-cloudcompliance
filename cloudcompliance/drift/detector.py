@@ -15,6 +15,7 @@ from rich.console import Console
 from rich.table import Table
 from rich.panel import Panel
 from rich import box
+from cloudcompliance.aws_inventory import list_items
 
 console = Console()
 
@@ -37,6 +38,7 @@ class DriftDetector:
             
         self.session = boto3.Session(**session_kwargs)
         self.drift_findings = []
+        self.scan_errors = []
 
     def _client(self, service: str):
         kwargs = {}
@@ -51,12 +53,20 @@ class DriftDetector:
     def extract_tfstate_resources(self, tfstate: dict) -> dict:
         resources = {}
         for resource in tfstate.get("resources", []):
+            if resource.get("mode", "managed") != "managed":
+                continue
             rtype = resource.get("type")
             rname = resource.get("name")
             instances = resource.get("instances", [])
-            if instances:
-                attrs = instances[0].get("attributes", {})
+            for instance in instances:
+                if instance.get("deposed"):
+                    continue
+                attrs = instance.get("attributes") or {}
                 key = f"{rtype}.{rname}"
+                if resource.get("module"):
+                    key = f"{resource['module']}.{key}"
+                if "index_key" in instance:
+                    key += f"[{json.dumps(instance['index_key'])}]"
                 resources[key] = attrs
         return resources
 
@@ -67,14 +77,14 @@ class DriftDetector:
         tf_buckets = {
             attrs.get("bucket"): key
             for key, attrs in tfstate_resources.items()
-            if key.startswith("aws_s3_bucket.")
+            if (key.startswith("aws_s3_bucket.") or ".aws_s3_bucket." in key)
             and attrs.get("bucket")
         }
 
         try:
-            response = s3.list_buckets()
-            live_buckets = {b["Name"] for b in response.get("Buckets", [])}
+            live_buckets = {b["Name"] for b in list_items(s3, "list_buckets", "Buckets")}
         except Exception as e:
+            self.scan_errors.append(f"S3 inventory failed: {e}")
             console.print(f"[yellow]Warning: Could not list S3 buckets: {e}[/yellow]")
             return
 
@@ -110,7 +120,7 @@ class DriftDetector:
         tf_roles = {
             attrs.get("name"): key
             for key, attrs in tfstate_resources.items()
-            if key.startswith("aws_iam_role.")
+            if (key.startswith("aws_iam_role.") or ".aws_iam_role." in key)
             and attrs.get("name")
         }
 
@@ -121,6 +131,7 @@ class DriftDetector:
                 for role in page["Roles"]:
                     live_roles.add(role["RoleName"])
         except Exception as e:
+            self.scan_errors.append(f"IAM inventory failed: {e}")
             console.print(f"[yellow]Warning: Could not list IAM roles: {e}[/yellow]")
             return
 
@@ -142,14 +153,14 @@ class DriftDetector:
         tf_vpcs = {
             attrs.get("id"): key
             for key, attrs in tfstate_resources.items()
-            if key.startswith("aws_vpc.")
+            if (key.startswith("aws_vpc.") or ".aws_vpc." in key)
             and attrs.get("id")
         }
 
         try:
-            response = ec2.describe_vpcs()
-            live_vpcs = {v["VpcId"] for v in response.get("Vpcs", [])}
+            live_vpcs = {v["VpcId"] for v in list_items(ec2, "describe_vpcs", "Vpcs")}
         except Exception as e:
+            self.scan_errors.append(f"VPC inventory failed: {e}")
             console.print(f"[yellow]Warning: Could not list VPCs: {e}[/yellow]")
             return
 
@@ -171,7 +182,7 @@ class DriftDetector:
         tf_keys = {
             attrs.get("id"): key
             for key, attrs in tfstate_resources.items()
-            if key.startswith("aws_kms_key.")
+            if (key.startswith("aws_kms_key.") or ".aws_kms_key." in key)
             and attrs.get("id")
         }
 
@@ -182,6 +193,7 @@ class DriftDetector:
                 for k in page["Keys"]:
                     live_keys.add(k["KeyId"])
         except Exception as e:
+            self.scan_errors.append(f"KMS inventory failed: {e}")
             console.print(f"[yellow]Warning: Could not list KMS keys: {e}[/yellow]")
             return
 
@@ -232,6 +244,7 @@ class DriftDetector:
         notify_drift(self.drift_findings, drift_count)
 
     def print_results(self):
+        self._save_report()
         console.print()
         console.print(Panel.fit(
             "[bold cyan]CloudCompliance — Drift Detection Report[/bold cyan]\n"
@@ -284,10 +297,13 @@ class DriftDetector:
             border_style=color
         ))
 
+    def _save_report(self):
         output = {
             "generated_at": datetime.now().isoformat(),
             "drift_count": len(self.drift_findings),
-            "findings": self.drift_findings
+            "findings": self.drift_findings,
+            "status": "INCOMPLETE" if self.scan_errors else "COMPLETE",
+            "errors": self.scan_errors,
         }
         if self.output_path:
             out_path = Path(self.output_path)
@@ -304,6 +320,8 @@ class DriftDetector:
         console.print(f"\n[dim]Drift report saved → {out_path}[/dim]")
 
     def run(self):
+        self.drift_findings = []
+        self.scan_errors = []
         if self.demo:
             console.print("[dim]Running in demo mode with sample infrastructure drift...[/dim]")
             self.drift_findings = [
@@ -346,6 +364,10 @@ class DriftDetector:
         self.check_iam_roles(tfstate_resources)
         self.check_vpc(tfstate_resources)
         self.check_kms_keys(tfstate_resources)
+
+        if self.scan_errors:
+            self._save_report()
+            raise RuntimeError("Drift scan incomplete: " + "; ".join(self.scan_errors))
 
         self.send_alert(len(self.drift_findings))
         self.print_results()

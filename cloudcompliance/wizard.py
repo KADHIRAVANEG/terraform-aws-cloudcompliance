@@ -637,9 +637,13 @@ def run_wizard(
         ".env.example": env_content,
     }
 
+    existing = [name for name in files_to_write if (target_dir / name).exists() or (target_dir / name).is_symlink()]
+    if existing:
+        raise FileExistsError("Initialization would overwrite existing files: " + ", ".join(existing))
+
     for filename, content in files_to_write.items():
         file_path = target_dir / filename
-        with open(file_path, "w") as f:
+        with open(file_path, "x") as f:
             f.write(content)
         created_files[filename] = file_path
 

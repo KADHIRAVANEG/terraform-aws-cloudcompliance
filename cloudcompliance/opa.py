@@ -9,15 +9,13 @@ console = Console()
 def evaluate_rego(tfstate_path: str, rego_path: str) -> dict:
     """Evaluates terraform state against a custom Rego policy using the OPA CLI."""
     if not Path(rego_path).exists():
-        console.print(f"[red]Error: Rego file not found at {rego_path}[/red]")
-        return {}
+        raise FileNotFoundError(f"Rego file not found at {rego_path}")
 
     try:
         # Check if opa is installed
         subprocess.run(["opa", "version"], capture_output=True, check=True)
     except (subprocess.CalledProcessError, FileNotFoundError):
-        console.print("[yellow]Warning: 'opa' executable not found in PATH. Skipping custom Rego checks.[/yellow]")
-        return {}
+        raise RuntimeError("OPA is required when a custom Rego policy is requested")
 
     try:
         # Evaluate opa with data (tfstate) and policy (rego)
@@ -31,12 +29,14 @@ def evaluate_rego(tfstate_path: str, rego_path: str) -> dict:
         output = json.loads(result.stdout)
         
         # Parse results
-        violations = []
-        if output.get("result") and len(output["result"]) > 0:
-            violations = output["result"][0].get("expressions", [{}])[0].get("value", [])
+        values = output.get("result", [])
+        if not values or not values[0].get("expressions"):
+            raise ValueError("Policy must define data.compliance.violations")
+        violations = values[0]["expressions"][0].get("value")
+        if not isinstance(violations, list):
+            raise ValueError("data.compliance.violations must return an array or set")
         
         return {"violations": violations}
         
     except Exception as e:
-        console.print(f"[red]Error running OPA: {e}[/red]")
-        return {}
+        raise RuntimeError(f"Custom Rego evaluation failed: {e}") from e

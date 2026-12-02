@@ -10,6 +10,7 @@ class TestLiveAWSScanner(unittest.TestCase):
         mock_session = MagicMock()
         mock_session_cls.return_value = mock_session
         mock_s3 = MagicMock()
+        mock_s3.can_paginate.return_value = False
         mock_session.client.return_value = mock_s3
 
         mock_s3.list_buckets.return_value = {"Buckets": [{"Name": "prod-data-bucket"}]}
@@ -17,7 +18,10 @@ class TestLiveAWSScanner(unittest.TestCase):
             "ServerSideEncryptionConfiguration": {"Rules": [{"ApplyServerSideEncryptionByDefault": {"SSEAlgorithm": "AES256"}}]}
         }
         mock_s3.get_public_access_block.return_value = {
-            "PublicAccessBlockConfiguration": {"BlockPublicAcls": True}
+            "PublicAccessBlockConfiguration": {
+                "BlockPublicAcls": True, "BlockPublicPolicy": True,
+                "IgnorePublicAcls": True, "RestrictPublicBuckets": True,
+            }
         }
         mock_s3.get_bucket_versioning.return_value = {"Status": "Enabled"}
         mock_s3.get_bucket_policy.return_value = {"Policy": '{"Statement":[]}'}
@@ -37,6 +41,8 @@ class TestLiveAWSScanner(unittest.TestCase):
         mock_session = MagicMock()
         mock_session_cls.return_value = mock_session
         mock_client = MagicMock()
+        mock_client.can_paginate.return_value = False
+        mock_client.get_key_rotation_status.return_value = {"KeyRotationEnabled": True}
         mock_session.client.return_value = mock_client
 
         mock_client.describe_vpcs.return_value = {"Vpcs": [{"VpcId": "vpc-12345"}]}
@@ -66,6 +72,7 @@ class TestLiveAWSScanner(unittest.TestCase):
         mock_session = MagicMock()
         mock_session_cls.return_value = mock_session
         mock_client = MagicMock()
+        mock_client.can_paginate.return_value = False
         mock_session.client.return_value = mock_client
 
         mock_client.describe_regions.return_value = {

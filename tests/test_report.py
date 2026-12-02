@@ -2,6 +2,14 @@ import unittest
 from cloudcompliance.report import evaluate_controls, load_controls, extract_resources
 
 
+def resource_evidence(res_type):
+    if res_type in ("aws_security_group", "aws_default_security_group"):
+        return {"ingress": []}
+    if res_type == "aws_kms_key":
+        return {"enable_key_rotation": True}
+    return {"id": f"mock-{res_type}"}
+
+
 class TestReport(unittest.TestCase):
     def test_load_controls(self):
         controls = load_controls()
@@ -14,7 +22,7 @@ class TestReport(unittest.TestCase):
         mock_resources = []
         for ctrl in controls.values():
             for res_type in ctrl["resources"]:
-                mock_resources.append({"type": res_type, "name": f"mock_{res_type}"})
+                mock_resources.append({"type": res_type, "name": f"mock_{res_type}", "attributes": resource_evidence(res_type)})
 
         results = evaluate_controls(mock_resources, controls)
         for control_id, result in results.items():
@@ -34,7 +42,7 @@ class TestReport(unittest.TestCase):
         for ctrl in controls.values():
             for res_type in ctrl["resources"]:
                 if res_type.startswith("aws_"):
-                    mock_resources.append({"type": res_type, "name": f"mock_{res_type}"})
+                    mock_resources.append({"type": res_type, "name": f"mock_{res_type}", "attributes": resource_evidence(res_type)})
 
         results = evaluate_controls(mock_resources, controls, provider="aws")
         for control_id, result in results.items():

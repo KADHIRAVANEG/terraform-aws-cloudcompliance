@@ -12,6 +12,7 @@ from typing import List, Dict, Any, Optional
 
 import boto3
 from rich.console import Console
+from cloudcompliance.aws_inventory import list_items
 
 from cloudcompliance.report import (
     evaluate_controls,
@@ -50,6 +51,12 @@ class LiveAWSScanner:
 
         self.session = boto3.Session(**session_kwargs)
         self.discovered_resources: List[Dict[str, Any]] = []
+        self.scan_errors: List[str] = []
+
+    def _record_error(self, exc: Exception):
+        code = getattr(exc, "response", {}).get("Error", {}).get("Code")
+        if code not in {"NoSuchEntity", "NoSuchEntityException", "NoSuchBucketPolicy", "NoSuchPublicAccessBlockConfiguration", "ServerSideEncryptionConfigurationNotFoundError"}:
+            self.scan_errors.append(str(exc))
 
     def get_target_regions(self) -> List[str]:
         """Determine target regions to scan based on explicit list or account active regions."""
@@ -64,6 +71,7 @@ class LiveAWSScanner:
                 if active:
                     return active
             except Exception as e:
+                self._record_error(e)
                 console.print(f"[yellow]  Warning discovering regions: {e}. Falling back to {self.region}[/yellow]")
 
         return [self.region]
@@ -85,7 +93,7 @@ class LiveAWSScanner:
         tags: Optional[Dict[str, str]] = None,
         region: Optional[str] = None,
     ):
-        attrs = attributes or {}
+        attrs = dict(attributes) if attributes is not None else {"id": name}
         if region:
             attrs["region"] = region
         self.discovered_resources.append({
@@ -103,8 +111,9 @@ class LiveAWSScanner:
         console.print("[dim]  Scanning S3 storage & access boundaries...[/dim]")
         s3 = self._client("s3")
         try:
-            buckets = s3.list_buckets().get("Buckets", [])
+            buckets = list_items(s3, "list_buckets", "Buckets")
         except Exception as e:
+            self._record_error(e)
             console.print(f"[yellow]  Warning scanning S3: {e}[/yellow]")
             return
 
@@ -118,33 +127,33 @@ class LiveAWSScanner:
                 rules = enc.get("ServerSideEncryptionConfiguration", {}).get("Rules", [])
                 if rules:
                     self._add_resource("aws_s3_bucket_server_side_encryption_configuration", f"{bname}_encryption")
-            except Exception:
-                pass
+            except Exception as exc:
+                self._record_error(exc)
 
             # Check public access block
             try:
                 pab = s3.get_public_access_block(Bucket=bname)
                 conf = pab.get("PublicAccessBlockConfiguration", {})
-                if any(conf.values()):
-                    self._add_resource("aws_s3_bucket_public_access_block", f"{bname}_pab")
-            except Exception:
-                pass
+                if all(conf.get(key) is True for key in ("BlockPublicAcls", "BlockPublicPolicy", "IgnorePublicAcls", "RestrictPublicBuckets")):
+                    self._add_resource("aws_s3_bucket_public_access_block", f"{bname}_pab", conf)
+            except Exception as exc:
+                self._record_error(exc)
 
             # Check versioning
             try:
                 ver = s3.get_bucket_versioning(Bucket=bname)
                 if ver.get("Status") == "Enabled":
                     self._add_resource("aws_s3_bucket_versioning", f"{bname}_versioning")
-            except Exception:
-                pass
+            except Exception as exc:
+                self._record_error(exc)
 
             # Check bucket policy
             try:
                 pol = s3.get_bucket_policy(Bucket=bname)
                 if pol.get("Policy"):
                     self._add_resource("aws_s3_bucket_policy", f"{bname}_policy")
-            except Exception:
-                pass
+            except Exception as exc:
+                self._record_error(exc)
 
     def scan_iam(self):
         """Discover IAM password policy, roles, and policies (Global)."""
@@ -156,34 +165,35 @@ class LiveAWSScanner:
             pw_pol = iam.get_account_password_policy().get("PasswordPolicy", {})
             if pw_pol:
                 self._add_resource("aws_iam_account_password_policy", "account_password_policy", pw_pol)
-        except Exception:
-            pass
+        except Exception as exc:
+            self._record_error(exc)
 
         # Roles & role policies
         try:
-            roles = iam.list_roles().get("Roles", [])
+            roles = list_items(iam, "list_roles", "Roles")
             for r in roles:
                 rname = r.get("RoleName")
                 self._add_resource("aws_iam_role", rname)
                 try:
-                    pols = iam.list_role_policies(RoleName=rname).get("PolicyNames", [])
+                    pols = list_items(iam, "list_role_policies", "PolicyNames", RoleName=rname)
                     for p in pols:
                         self._add_resource("aws_iam_role_policy", f"{rname}_{p}")
-                    attached = iam.list_attached_role_policies(RoleName=rname).get("AttachedPolicies", [])
+                    attached = list_items(iam, "list_attached_role_policies", "AttachedPolicies", RoleName=rname)
                     for a in attached:
                         self._add_resource("aws_iam_role_policy_attachment", f"{rname}_{a.get('PolicyName')}")
-                except Exception:
-                    pass
+                except Exception as exc:
+                    self._record_error(exc)
         except Exception as e:
+            self._record_error(e)
             console.print(f"[yellow]  Warning scanning IAM roles: {e}[/yellow]")
 
         # Customer managed policies
         try:
-            pols = iam.list_policies(Scope="Local").get("Policies", [])
+            pols = list_items(iam, "list_policies", "Policies", Scope="Local")
             for p in pols:
                 self._add_resource("aws_iam_policy", p.get("PolicyName"))
-        except Exception:
-            pass
+        except Exception as exc:
+            self._record_error(exc)
 
     def scan_kms(self, regions: Optional[List[str]] = None):
         """Discover customer managed KMS keys and aliases across target regions."""
@@ -192,21 +202,23 @@ class LiveAWSScanner:
             console.print(f"[dim]  Scanning KMS cryptographic key management ({reg})...[/dim]")
             kms = self._client("kms", region_name=reg)
             try:
-                keys = kms.list_keys().get("Keys", [])
+                keys = list_items(kms, "list_keys", "Keys")
                 for k in keys:
                     kid = k.get("KeyId")
-                    self._add_resource("aws_kms_key", kid, region=reg)
+                    rotation = kms.get_key_rotation_status(KeyId=kid)
+                    self._add_resource("aws_kms_key", kid, {"enable_key_rotation": rotation.get("KeyRotationEnabled")}, region=reg)
             except Exception as e:
+                self._record_error(e)
                 console.print(f"[yellow]  Warning scanning KMS keys in {reg}: {e}[/yellow]")
 
             try:
-                aliases = kms.list_aliases().get("Aliases", [])
+                aliases = list_items(kms, "list_aliases", "Aliases")
                 for a in aliases:
                     aname = a.get("AliasName")
                     if not aname.startswith("alias/aws/"):
                         self._add_resource("aws_kms_alias", aname, region=reg)
-            except Exception:
-                pass
+            except Exception as exc:
+                self._record_error(exc)
 
     def scan_vpc(self, regions: Optional[List[str]] = None):
         """Discover VPCs, subnets, security groups, and flow logs across target regions."""
@@ -216,35 +228,46 @@ class LiveAWSScanner:
             ec2 = self._client("ec2", region_name=reg)
 
             try:
-                vpcs = ec2.describe_vpcs().get("Vpcs", [])
+                vpcs = list_items(ec2, "describe_vpcs", "Vpcs")
                 for v in vpcs:
                     self._add_resource("aws_vpc", v.get("VpcId"), region=reg)
             except Exception as e:
+                self._record_error(e)
                 console.print(f"[yellow]  Warning scanning VPCs in {reg}: {e}[/yellow]")
 
             try:
-                subnets = ec2.describe_subnets().get("Subnets", [])
+                subnets = list_items(ec2, "describe_subnets", "Subnets")
                 for s in subnets:
                     self._add_resource("aws_subnet", s.get("SubnetId"), region=reg)
-            except Exception:
-                pass
+            except Exception as exc:
+                self._record_error(exc)
 
             try:
-                sgs = ec2.describe_security_groups().get("SecurityGroups", [])
+                sgs = list_items(ec2, "describe_security_groups", "SecurityGroups")
                 for sg in sgs:
+                    ingress = [
+                        {
+                            "protocol": rule.get("IpProtocol"),
+                            "from_port": rule.get("FromPort"),
+                            "to_port": rule.get("ToPort"),
+                            "cidr_blocks": [entry.get("CidrIp") for entry in rule.get("IpRanges", [])],
+                            "ipv6_cidr_blocks": [entry.get("CidrIpv6") for entry in rule.get("Ipv6Ranges", [])],
+                        }
+                        for rule in sg.get("IpPermissions", [])
+                    ]
                     if sg.get("GroupName") == "default":
-                        self._add_resource("aws_default_security_group", sg.get("GroupId"), region=reg)
+                        self._add_resource("aws_default_security_group", sg.get("GroupId"), {"ingress": ingress}, region=reg)
                     else:
-                        self._add_resource("aws_security_group", sg.get("GroupId"), region=reg)
-            except Exception:
-                pass
+                        self._add_resource("aws_security_group", sg.get("GroupId"), {"ingress": ingress}, region=reg)
+            except Exception as exc:
+                self._record_error(exc)
 
             try:
-                flow_logs = ec2.describe_flow_logs().get("FlowLogs", [])
+                flow_logs = list_items(ec2, "describe_flow_logs", "FlowLogs")
                 for fl in flow_logs:
                     self._add_resource("aws_flow_log", fl.get("FlowLogId"), region=reg)
-            except Exception:
-                pass
+            except Exception as exc:
+                self._record_error(exc)
 
     def scan_cloudwatch_and_trails(self, regions: Optional[List[str]] = None):
         """Discover CloudTrail audit trails and CloudWatch log groups/alarms across target regions."""
@@ -253,31 +276,31 @@ class LiveAWSScanner:
             console.print(f"[dim]  Scanning CloudTrail & CloudWatch audit pipelines ({reg})...[/dim]")
             try:
                 ct = self._client("cloudtrail", region_name=reg)
-                trails = ct.describe_trails().get("trailList", [])
+                trails = list_items(ct, "describe_trails", "trailList")
                 for t in trails:
                     self._add_resource("aws_cloudtrail", t.get("Name"), region=reg)
-            except Exception:
-                pass
+            except Exception as exc:
+                self._record_error(exc)
 
             try:
                 logs = self._client("logs", region_name=reg)
-                groups = logs.describe_log_groups().get("logGroups", [])
+                groups = list_items(logs, "describe_log_groups", "logGroups")
                 for lg in groups:
                     self._add_resource("aws_cloudwatch_log_group", lg.get("logGroupName"), region=reg)
 
-                filters = logs.describe_metric_filters().get("metricFilters", [])
+                filters = list_items(logs, "describe_metric_filters", "metricFilters")
                 for mf in filters:
                     self._add_resource("aws_cloudwatch_log_metric_filter", mf.get("filterName"), region=reg)
-            except Exception:
-                pass
+            except Exception as exc:
+                self._record_error(exc)
 
             try:
                 cw = self._client("cloudwatch", region_name=reg)
-                alarms = cw.describe_alarms().get("MetricAlarms", [])
+                alarms = list_items(cw, "describe_alarms", "MetricAlarms")
                 for al in alarms:
                     self._add_resource("aws_cloudwatch_metric_alarm", al.get("AlarmName"), region=reg)
-            except Exception:
-                pass
+            except Exception as exc:
+                self._record_error(exc)
 
     def scan_config_and_sns(self, regions: Optional[List[str]] = None):
         """Discover AWS Config recorders and SNS notification topics across target regions."""
@@ -286,36 +309,37 @@ class LiveAWSScanner:
             console.print(f"[dim]  Scanning AWS Config continuous governance & alerting ({reg})...[/dim]")
             try:
                 cfg = self._client("config", region_name=reg)
-                recorders = cfg.describe_configuration_recorders().get("ConfigurationRecorders", [])
+                recorders = list_items(cfg, "describe_configuration_recorders", "ConfigurationRecorders")
                 for r in recorders:
                     self._add_resource("aws_config_configuration_recorder", r.get("name"), region=reg)
 
-                statuses = cfg.describe_configuration_recorder_status().get("ConfigurationRecordersStatus", [])
+                statuses = list_items(cfg, "describe_configuration_recorder_status", "ConfigurationRecordersStatus")
                 for s in statuses:
                     if s.get("recording"):
                         self._add_resource("aws_config_configuration_recorder_status", s.get("name"), region=reg)
 
-                channels = cfg.describe_delivery_channels().get("DeliveryChannels", [])
+                channels = list_items(cfg, "describe_delivery_channels", "DeliveryChannels")
                 for d in channels:
                     self._add_resource("aws_config_delivery_channel", d.get("name"), region=reg)
 
-                rules = cfg.describe_config_rules().get("ConfigRules", [])
+                rules = list_items(cfg, "describe_config_rules", "ConfigRules")
                 for rule in rules:
                     self._add_resource("aws_config_config_rule", rule.get("ConfigRuleName"), region=reg)
-            except Exception:
-                pass
+            except Exception as exc:
+                self._record_error(exc)
 
             try:
                 sns = self._client("sns", region_name=reg)
-                topics = sns.list_topics().get("Topics", [])
+                topics = list_items(sns, "list_topics", "Topics")
                 for t in topics:
                     self._add_resource("aws_sns_topic", t.get("TopicArn", "").split(":")[-1], region=reg)
-            except Exception:
-                pass
+            except Exception as exc:
+                self._record_error(exc)
 
     def run_scan(self) -> List[Dict[str, Any]]:
         """Run full agentless inventory scan of the target AWS account across configured regions."""
         self.discovered_resources = []
+        self.scan_errors = []
         target_regions = self.get_target_regions()
         console.print(f"[cyan]Target scan regions: {', '.join(target_regions)}[/cyan]")
         self.scan_s3()
@@ -339,6 +363,8 @@ class LiveAWSScanner:
         console.print(f"[dim]Regions ({len(target_regions)}): {', '.join(target_regions)} | Endpoint: {self.endpoint_url or 'Default AWS'}[/dim]\n")
 
         resources = self.run_scan()
+        if self.scan_errors:
+            raise RuntimeError("Live scan incomplete: " + "; ".join(self.scan_errors))
         console.print(f"\n[green]Discovered {len(resources)} active cloud resources via AWS APIs[/green]")
 
         controls = load_controls(framework)

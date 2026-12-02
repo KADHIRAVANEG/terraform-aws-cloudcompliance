@@ -40,6 +40,7 @@ class TestRemediationEngine(unittest.TestCase):
     def test_remediate_unmanaged_bucket_live(self, mock_open_pr):
         engine = RemediationEngine(dry_run=False, compliance_dir=self.comp_dir)
         mock_s3 = MagicMock()
+        mock_s3.get_bucket_tagging.return_value = {"TagSet": []}
         finding = {
             "resource_id": "orphan-bucket",
             "severity": "MEDIUM",

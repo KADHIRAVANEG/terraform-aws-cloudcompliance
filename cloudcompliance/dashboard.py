@@ -205,6 +205,8 @@ def get_status(framework: str = "soc2", request: Request = None):
             "count": drift.get("drift_count", 0),
             "findings": drift.get("findings", []),
             "generated_at": drift.get("generated_at", ""),
+            "status": drift.get("status", "UNKNOWN"),
+            "errors": drift.get("errors", []),
         },
         "remediation": {
             "auto_fixed": remediation.get("auto_fixed", 0),
@@ -274,7 +276,7 @@ def download_audit_bundle(request: Request = None):
         # Include compliance reports, markdown, pdf, and database
         if COMPLIANCE_DIR.exists():
             for p in COMPLIANCE_DIR.glob("*"):
-                if p.is_file() and p.suffix in (".json", ".md", ".pdf", ".db"):
+                if not p.is_symlink() and p.is_file() and p.suffix in (".json", ".md", ".pdf", ".db"):
                     try:
                         content = p.read_bytes()
                         zf.writestr(f"evidence/{p.name}", content)
@@ -288,7 +290,7 @@ def download_audit_bundle(request: Request = None):
         # Include root terraform configuration files if present
         for tf_file in ["main.tf", "variables.tf", "outputs.tf", "versions.tf", "README.md"]:
             p = Path.cwd() / tf_file
-            if p.exists() and p.is_file():
+            if not p.is_symlink() and p.is_file():
                 try:
                     content = p.read_bytes()
                     zf.writestr(f"iac/{tf_file}", content)
@@ -326,7 +328,7 @@ def dashboard():
     return HTMLResponse(content=DASHBOARD_HTML)
 
 
-DASHBOARD_HTML = """<!DOCTYPE html>
+DASHBOARD_HTML = r"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
@@ -539,6 +541,9 @@ const urlParams = new URLSearchParams(window.location.search);
 let authToken = urlParams.get('token') || localStorage.getItem('cc_dashboard_token') || '';
 if (urlParams.get('token')) {
   localStorage.setItem('cc_dashboard_token', urlParams.get('token'));
+  const cleanUrl = new URL(window.location.href);
+  cleanUrl.searchParams.delete('token');
+  window.history.replaceState({}, '', cleanUrl);
 }
 
 function getAuthHeaders() {
@@ -552,7 +557,7 @@ function getAuthHeaders() {
 
 function showToast(msg, isError = false) {
   const t = document.getElementById('toast');
-  t.innerHTML = (isError ? '⚠️ ' : '✅ ') + msg;
+  t.textContent = (isError ? '⚠️ ' : '✅ ') + msg;
   t.style.display = 'flex';
   t.style.borderColor = isError ? 'var(--red)' : 'var(--green)';
   setTimeout(() => { t.style.display = 'none'; }, 4000);
@@ -567,7 +572,7 @@ function onFrameworkChange(fw) {
 
 async function fetchStatus() {
   try {
-    const url = '/api/status?framework=' + encodeURIComponent(currentFramework) + (authToken ? '&token=' + encodeURIComponent(authToken) : '');
+    const url = '/api/status?framework=' + encodeURIComponent(currentFramework);
     const res = await fetch(url, { headers: getAuthHeaders() });
     if (res.status === 401) {
       const entered = prompt('This CloudCompliance dashboard is protected with API Token Authentication.\nPlease enter your access token:');
@@ -594,7 +599,7 @@ async function triggerDriftScan() {
   showToast('Initiating drift detection scan against AWS APIs...');
 
   try {
-    const url = '/api/actions/drift' + (authToken ? '?token=' + encodeURIComponent(authToken) : '');
+    const url = '/api/actions/drift';
     const res = await fetch(url, { method: 'POST', headers: getAuthHeaders() });
     if (res.status === 401) {
       showToast('Action unauthorized: Invalid or missing token (401)', true);
@@ -615,10 +620,22 @@ async function triggerDriftScan() {
   }
 }
 
-function downloadBundle() {
+async function downloadBundle() {
   showToast('Preparing audit evidence bundle .zip...');
-  const url = '/api/download/bundle' + (authToken ? '?token=' + encodeURIComponent(authToken) : '');
-  window.location.href = url;
+  try {
+    const response = await fetch('/api/download/bundle', {headers: getAuthHeaders()});
+    if (!response.ok) throw new Error('Download failed (' + response.status + ')');
+    const url = URL.createObjectURL(await response.blob());
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'cloudcompliance-audit-bundle.zip';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (error) {
+    showToast(error.message, true);
+  }
 }
 
 function askAiPrompt() {
@@ -626,6 +643,10 @@ function askAiPrompt() {
   if (q) {
     alert('Run this command in your terminal:\n\ncloudcompliance ask "' + q + '"');
   }
+}
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 }
 
 function render(data) {
@@ -653,13 +674,14 @@ function render(data) {
   document.getElementById('resourceVal').textContent = compliance.total_resources || '–';
 
   const dc = drift.count || 0;
+  const incomplete = drift.status === 'INCOMPLETE';
   document.getElementById('driftVal').textContent = dc;
   document.getElementById('driftVal').style.color = dc === 0 ? 'var(--green)' : 'var(--yellow-text)';
-  document.getElementById('driftSub').textContent = dc === 0 ? 'No drift detected' : dc + ' resource(s) changed';
+  document.getElementById('driftSub').textContent = incomplete ? 'Scan incomplete' : dc === 0 ? 'No drift detected' : dc + ' resource(s) changed';
 
   const db = document.getElementById('driftBadge');
-  db.className = 'kpi-badge ' + (dc === 0 ? 'bg-green' : 'bg-yellow');
-  db.innerHTML = dc === 0 ? '<i class="ti ti-check"></i> In Sync' : '<i class="ti ti-alert-triangle"></i> Out of Sync';
+  db.className = 'kpi-badge ' + (!incomplete && dc === 0 ? 'bg-green' : 'bg-yellow');
+  db.textContent = incomplete ? 'Scan Incomplete' : dc === 0 ? 'In Sync' : 'Out of Sync';
 
   document.getElementById('remediateVal').textContent = remediation.auto_fixed || 0;
   document.getElementById('prVal').textContent = remediation.prs_opened || 0;
@@ -669,7 +691,7 @@ function render(data) {
     document.getElementById('controlsList').innerHTML = Object.entries(controls).map(([id, ctrl]) => {
       const pc = ctrl.status === 'PASS' ? 'pill-pass' : ctrl.status === 'PARTIAL' ? 'pill-partial' : 'pill-fail';
       const pl = ctrl.status === 'PASS' ? 'PASS' : ctrl.status === 'PARTIAL' ? 'PARTIAL' : 'FAIL';
-      return '<div class="ctl"><span class="ctl-id">' + id + '</span><span class="ctl-name">' + ctrl.title + '</span><span class="pill ' + pc + '">' + pl + '</span></div>';
+      return '<div class="ctl"><span class="ctl-id">' + escapeHtml(id) + '</span><span class="ctl-name">' + escapeHtml(ctrl.title) + '</span><span class="pill ' + pc + '">' + pl + '</span></div>';
     }).join('');
   } else {
     document.getElementById('controlsList').innerHTML = '<div style="color:var(--muted);font-size:13px;padding:.5rem">No controls evaluated yet.</div>';
@@ -677,12 +699,14 @@ function render(data) {
 
   const findings = drift.findings || [];
   document.getElementById('driftMeta').textContent = findings.length + ' active';
-  if (findings.length === 0) {
+  if (incomplete) {
+    document.getElementById('driftList').textContent = 'Scan incomplete. Check AWS permissions and retry.';
+  } else if (findings.length === 0) {
     document.getElementById('driftList').innerHTML = '<div class="drift-empty"><i class="ti ti-circle-check"></i>Infrastructure in sync with state</div>';
   } else {
     document.getElementById('driftList').innerHTML = findings.map(f => {
       const sc = f.severity === 'CRITICAL' ? 'sev-critical' : 'sev-high';
-      return '<div class="finding"><div class="finding-top"><span class="finding-id">' + f.resource_id + '</span><span class="sev ' + sc + '">' + (f.severity || 'HIGH') + '</span></div><div class="finding-desc">' + f.description + '</div></div>';
+      return '<div class="finding"><div class="finding-top"><span class="finding-id">' + escapeHtml(f.resource_id) + '</span><span class="sev ' + sc + '">' + escapeHtml(f.severity || 'HIGH') + '</span></div><div class="finding-desc">' + escapeHtml(f.description) + '</div></div>';
     }).join('');
   }
 
@@ -693,7 +717,7 @@ function render(data) {
         const pct = (h.score / 100) * maxH;
         const color = h.score === 100 ? '#1D9E75' : h.score >= 80 ? '#3b82f6' : h.score >= 50 ? '#f59e0b' : '#ef4444';
         const date = new Date(h.timestamp).toLocaleDateString('en', {month:'short',day:'numeric'});
-        return '<div class="bar-col"><div class="bar-val">' + h.score + '%</div><div class="bar-wrap"><div class="bar" style="height:' + pct + 'px;background:' + color + '" title="' + date + ': ' + h.score + '%"></div></div><div class="bar-lbl">' + date + '</div></div>';
+        return '<div class="bar-col"><div class="bar-val">' + escapeHtml(h.score) + '%</div><div class="bar-wrap"><div class="bar" style="height:' + pct + 'px;background:' + color + '" title="' + date + ': ' + escapeHtml(h.score) + '%"></div></div><div class="bar-lbl">' + date + '</div></div>';
       }).join('');
   }
 }

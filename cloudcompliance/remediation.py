@@ -82,15 +82,22 @@ class RemediationEngine:
 
         try:
             s3 = self._client("s3")
+            from botocore.exceptions import ClientError
+            try:
+                existing_tags = s3.get_bucket_tagging(Bucket=bucket_name).get("TagSet", [])
+            except ClientError as exc:
+                if exc.response.get("Error", {}).get("Code") != "NoSuchTagSet":
+                    raise
+                existing_tags = []
+            tags = {tag["Key"]: tag["Value"] for tag in existing_tags}
+            tags.update({
+                "ManagedBy": "CloudCompliance",
+                "RemediatedAt": datetime.now().isoformat(),
+                "Status": "PendingTerraformImport",
+            })
             s3.put_bucket_tagging(
                 Bucket=bucket_name,
-                Tagging={
-                    "TagSet": [
-                        {"Key": "ManagedBy", "Value": "CloudCompliance"},
-                        {"Key": "RemediatedAt", "Value": datetime.now().isoformat()},
-                        {"Key": "Status", "Value": "PendingTerraformImport"},
-                    ]
-                }
+                Tagging={"TagSet": [{"Key": key, "Value": value} for key, value in tags.items()]}
             )
             self.actions_taken.append({
                 "action": "TAGGED_UNMANAGED_BUCKET",

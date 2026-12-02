@@ -52,7 +52,7 @@ def generate_pr_comment(
     has_regression = (base_score is not None) and (current_score < base_score)
     meets_threshold = current_score >= min_score
 
-    if fail_on_regression and has_regression:
+    if fail_on_regression and (base_score is None or has_regression):
         is_compliant = False
     else:
         is_compliant = meets_threshold
@@ -76,7 +76,9 @@ def generate_pr_comment(
         else:
             lines.append(f"> ✅ **PR PASSED:** Infrastructure satisfies the **{min_score}%** compliance gate ({current_score}% passing).")
     else:
-        if has_regression:
+        if fail_on_regression and base_score is None:
+            lines.append("> ❌ **PR BLOCKED:** Regression checking requires a baseline state.")
+        elif has_regression:
             diff = base_score - current_score
             lines.append(f"> ❌ **COMPLIANCE REGRESSION DETECTED:** This pull request decreases {fw_title} score by **-{diff}%** (from {base_score}% down to {current_score}%).")
         else:
@@ -209,6 +211,12 @@ def run_pr_check(
 ) -> int:
     """Run end-to-end PR compliance check, returns exit code (0 = success, 1 = blocked)."""
     console.print(f"[bold cyan]CloudCompliance — Evaluating PR for {framework.upper()} Compliance[/bold cyan]")
+    if fail_on_regression and not base_state_path:
+        console.print("[red]Regression checking requires --base-state.[/red]")
+        return 1
+    if base_state_path and not base_state_path.startswith("s3://") and not Path(base_state_path).is_file():
+        console.print("[red]Baseline state does not exist.[/red]")
+        return 1
     controls = load_controls(framework)
 
     # 1. Load current state
@@ -224,7 +232,7 @@ def run_pr_check(
     base_results = None
     base_score = None
     base_resources = None
-    if base_state_path and Path(base_state_path).exists():
+    if base_state_path:
         console.print(f"[dim]Loading Base state: {base_state_path}[/dim]")
         base_state = load_tfstate(base_state_path)
         base_resources = extract_resources(base_state)

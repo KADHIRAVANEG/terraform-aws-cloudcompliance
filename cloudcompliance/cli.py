@@ -452,12 +452,22 @@ def main():
         controls = load_controls(framework)
 
         results = evaluate_controls(resources, controls, provider=provider)
+        policy_failed = False
 
         if getattr(args, "rego", None):
             from cloudcompliance.opa import evaluate_rego
             console.print(f"[dim]Evaluating custom Rego policy: {args.rego}[/dim]")
             rego_results = evaluate_rego(tfstate_path, args.rego)
+            results["CUSTOM-OPA"] = {
+                "title": "Custom Rego Policy",
+                "description": "Evaluation of data.compliance.violations",
+                "status": "FAIL" if rego_results["violations"] else "PASS",
+                "matched": [],
+                "missing": [],
+                "violations": rego_results["violations"],
+            }
             if "violations" in rego_results and rego_results["violations"]:
+                policy_failed = True
                 console.print(f"\n[red]🔴 Custom OPA Rego Violations Found: {len(rego_results['violations'])}[/red]")
                 for v in rego_results["violations"]:
                     console.print(f"  - [red]{v}[/red]")
@@ -477,6 +487,8 @@ def main():
             sarif=is_sarif,
             tfstate_path=tfstate_path,
         )
+        if policy_failed:
+            sys.exit(1)
 
 
 if __name__ == "__main__":

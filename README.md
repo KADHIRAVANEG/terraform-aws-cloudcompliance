@@ -33,7 +33,7 @@ Every SOC2 control is provisioned automatically at infrastructure creation time.
 
 ## Quick Start
 
-**Requirements:** Python 3.9+, Terraform, Docker
+**Requirements:** Python 3.11+, Terraform, Docker
 
 ```bash
 # 1. Install CLI

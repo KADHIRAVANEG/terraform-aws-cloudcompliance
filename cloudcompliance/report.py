@@ -57,7 +57,8 @@ def load_tfstate(path: str) -> dict:
         key = "/".join(path_without_scheme.split("/")[1:])
         try:
             response = s3.get_object(Bucket=bucket_name, Key=key)
-            return json.loads(response['Body'].read().decode('utf-8'))
+            with response['Body'] as body:
+                return json.loads(body.read().decode('utf-8'))
         except Exception as e:
             console.print(f"[red]Error fetching tfstate from S3: {e}[/red]")
             sys.exit(1)
@@ -73,15 +74,21 @@ def load_tfstate(path: str) -> dict:
 def extract_resources(tfstate: dict) -> list:
     resources = []
     for resource in tfstate.get("resources", []):
+        if resource.get("mode", "managed") != "managed":
+            continue
         instances = resource.get("instances", [])
-        attrs = instances[0].get("attributes", {}) if instances else {}
-        resources.append({
-            "type": resource.get("type"),
-            "name": resource.get("name"),
-            "module": resource.get("module", "root"),
-            "attributes": attrs,
-            "tags": attrs.get("tags") or {},
-        })
+        for instance in instances:
+            if instance.get("deposed"):
+                continue
+            attrs = instance.get("attributes") or {}
+            resources.append({
+                "type": resource.get("type"),
+                "name": resource.get("name"),
+                "module": resource.get("module", "root"),
+                "index_key": instance.get("index_key"),
+                "attributes": attrs,
+                "tags": attrs.get("tags") or {},
+            })
     return resources
 
 
@@ -111,19 +118,34 @@ def evaluate_deep_attributes(resources: list) -> dict:
         res_type = r.get("type", "")
         res_name = r.get("name", "unnamed")
         attrs = r.get("attributes") or {}
+        required_evidence = {
+            "aws_security_group": ("CC6.1", ["ingress"]),
+            "aws_default_security_group": ("CC6.1", ["ingress"]),
+            "aws_kms_key": ("CC6.7", ["enable_key_rotation"]),
+            "aws_db_instance": ("CC6.7", ["storage_encrypted"]),
+            "aws_ebs_volume": ("CC6.7", ["encrypted"]),
+        }
+        if res_type in required_evidence:
+            cid, fields = required_evidence[res_type]
+            if any(attrs.get(field) is None for field in fields):
+                add_violation(cid, f"Configuration evidence unavailable for '{res_name}': {', '.join(fields)}")
 
         # 1. CC6.1 Logical Access / Boundary Exposure
-        if res_type == "aws_security_group":
+        if res_type in ("aws_security_group", "aws_default_security_group"):
             ingress_rules = attrs.get("ingress", []) or []
             for rule in ingress_rules:
-                cidrs = rule.get("cidr_blocks", []) or []
-                if "0.0.0.0/0" in cidrs:
+                cidrs = (rule.get("cidr_blocks") or []) + (rule.get("ipv6_cidr_blocks") or [])
+                if "0.0.0.0/0" in cidrs or "::/0" in cidrs:
                     from_port = rule.get("from_port")
                     to_port = rule.get("to_port")
-                    if from_port in (22, 3389) or to_port in (22, 3389):
-                        add_violation("CC6.1", f"Security group '{res_name}' allows unrestricted ingress on management port ({from_port}-{to_port}) from 0.0.0.0/0")
-                    elif from_port in (3306, 5432, 27017, 6379):
-                        add_violation("CC6.1", f"Security group '{res_name}' allows unrestricted database ingress ({from_port}) from 0.0.0.0/0")
+                    all_protocols = str(rule.get("protocol")) == "-1"
+                    port_protocol = str(rule.get("protocol", "tcp")).lower() in ("tcp", "udp", "6", "17")
+                    def includes(port):
+                        return all_protocols or (port_protocol and isinstance(from_port, int) and isinstance(to_port, int) and from_port <= port <= to_port)
+                    if any(includes(port) for port in (22, 3389)):
+                        add_violation("CC6.1", f"Security group '{res_name}' allows unrestricted ingress on management port ({from_port}-{to_port}) from a public CIDR")
+                    elif any(includes(port) for port in (3306, 5432, 27017, 6379)):
+                        add_violation("CC6.1", f"Security group '{res_name}' allows unrestricted database ingress ({from_port}-{to_port}) from a public CIDR")
 
         if res_type == "aws_db_instance":
             if attrs.get("publicly_accessible") is True:
@@ -151,9 +173,21 @@ def evaluate_deep_attributes(resources: list) -> dict:
     return violations_by_control
 
 
-def evaluate_controls(resources: list, controls: dict, provider: str = "auto") -> dict:
+def evaluate_controls(resources: list, controls: dict, provider: str = "auto", framework: str = "soc2") -> dict:
     found_types = set(r["type"] for r in resources if r.get("type"))
     deep_violations = evaluate_deep_attributes(resources)
+    mappings = {
+        "hipaa": {"CC6.1": "164.312(a)(1)", "CC6.7": "164.312(a)(2)(iv)"},
+        "pcidss": {"CC6.1": "Req-1", "CC6.7": "Req-3"},
+    }
+    # Existing programmatic callers may supply controls without the framework argument.
+    if framework == "soc2":
+        if "164.312(a)(1)" in controls:
+            framework = "hipaa"
+        elif "Req-1" in controls:
+            framework = "pcidss"
+    if framework in mappings:
+        deep_violations = {mappings[framework].get(cid, cid): messages for cid, messages in deep_violations.items()}
 
     # Determine which cloud providers to evaluate
     if provider and provider != "auto" and provider != "all":
@@ -179,7 +213,10 @@ def evaluate_controls(resources: list, controls: dict, provider: str = "auto") -
 
         matched = [t for t in effective_resources if t in found_types]
         missing = [t for t in effective_resources if t not in found_types]
-        violations = deep_violations.get(control_id, [])
+        violations = list(deep_violations.get(control_id, []))
+        for resource in resources:
+            if resource.get("type") in effective_resources and not resource.get("attributes"):
+                violations.append(f"Configuration evidence unavailable for {resource['type']}.{resource.get('name', 'unknown')}")
 
         if len(matched) == len(effective_resources) and len(effective_resources) > 0:
             status = "PASS" if not violations else "PARTIAL"
@@ -353,7 +390,7 @@ def print_report(results: dict, resources: list, output_path: Path = None, frame
 
 
 def run(tfstate_path: str = None, output_path: str = None, framework: str = "soc2", provider: str = "auto", output_dir: Path = None, pdf: bool = False, sarif: bool = False):
-    resolved_state = Path(tfstate_path) if tfstate_path else get_default_tfstate_path()
+    resolved_state = tfstate_path if tfstate_path else str(get_default_tfstate_path())
     console.print(f"[dim]Reading state from: {resolved_state}[/dim]")
     tfstate = load_tfstate(str(resolved_state))
     resources = extract_resources(tfstate)

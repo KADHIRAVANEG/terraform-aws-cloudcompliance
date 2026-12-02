@@ -109,11 +109,11 @@ INSTRUCTIONS:
 def generate_offline_guidance(question: str, context: dict) -> str:
     """Deterministic, air-gapped compliance analysis when no LLM API is configured."""
     report = context.get("compliance_report") or {}
-    score = report.get("compliance_score", 100)
+    score = report.get("compliance_score", 0)
     controls = report.get("controls", {})
     passing = sum(1 for c in controls.values() if c.get("status") == "PASS")
-    total = len(controls) if controls else 10
-    res_count = context.get("resource_count", 46)
+    total = len(controls)
+    res_count = context.get("resource_count", 0)
 
     q_lower = question.lower()
     if "audit" in q_lower or "ready" in q_lower or "pass" in q_lower:
@@ -122,10 +122,10 @@ def generate_offline_guidance(question: str, context: dict) -> str:
 **Status:** **{score}% Compliance Score** ({passing}/{total} Controls Enforced)
 - **Active Resources:** {res_count} provisioned cloud resources in Terraform state
 
-#### Validated Control Criteria:
+#### Control Areas to Validate:
 1. **Access Boundaries & Isolation (CC6.1):** VPC private subnets and security group controls.
 2. **Cryptographic Protection (CC6.7):** KMS customer-managed key rotation and S3 SSE enforcement.
-3. **Audit Trails & Threat Monitoring (CC7.2 / CC7.3):** CloudTrail multi-region logs, CloudWatch metrics, and AWS Config continuous tracking.
+3. **Audit Trails & Threat Monitoring (CC7.2 / CC7.3):** Verify CloudTrail multi-region logs, CloudWatch metrics, and AWS Config continuous tracking.
 
 #### Auditor Checklist:
 - **Evidence Timeline:** Export timestamped compliance trends via `cloudcompliance history --export`.
