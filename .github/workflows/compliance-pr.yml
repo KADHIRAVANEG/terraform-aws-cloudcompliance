@@ -1,30 +1,64 @@
-name: "CloudCompliance PR Audit"
+name: CloudCompliance PR Audit
 
 on:
   pull_request:
     paths:
       - 'terraform/**'
       - '**.tf'
-      - '**.tfstate'
+      - 'cloudcompliance/**'
+      - '.github/workflows/compliance-pr.yml'
 
 permissions:
   contents: read
-  pull-requests: write
 
 jobs:
   compliance-audit:
-    name: Evaluate Compliance Guardrails
+    name: Compare base and proposed plans
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout Code
+      - name: Checkout base configuration
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Run CloudCompliance PR Guard
-        uses: ./
         with:
-          tfstate-path: 'terraform/terraform.tfstate'
-          framework: 'soc2'
-          min-score: '80'
-          fail-on-regression: 'true'
-          post-comment: 'true'
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+
+      - name: Checkout proposed configuration
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: proposed
+          persist-credentials: false
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9 # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - name: Generate base plan
+        run: |
+          terraform -chdir=base/terraform init -backend=false -input=false
+          terraform -chdir=base/terraform plan -refresh=false -input=false -lock=false -var-file=local.tfvars -out="$RUNNER_TEMP/base.tfplan"
+          terraform -chdir=base/terraform show -json "$RUNNER_TEMP/base.tfplan" > "$RUNNER_TEMP/base-plan.json"
+
+      - name: Generate proposed plan
+        run: |
+          terraform -chdir=proposed/terraform init -backend=false -input=false
+          terraform -chdir=proposed/terraform plan -refresh=false -input=false -lock=false -var-file=local.tfvars -out="$RUNNER_TEMP/proposed.tfplan"
+          terraform -chdir=proposed/terraform show -json "$RUNNER_TEMP/proposed.tfplan" > "$RUNNER_TEMP/proposed-plan.json"
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15'
+
+      - name: Install CloudCompliance
+        run: python -m pip install ./proposed
+
+      - name: Compare plans
+        run: |
+          cloudcompliance pr-check \
+            --current-state "$RUNNER_TEMP/proposed-plan.json" \
+            --base-state "$RUNNER_TEMP/base-plan.json" \
+            --framework soc2 --min-score 80 --fail-on-regression \
+            --output-comment "$RUNNER_TEMP/compliance-pr-comment.md"

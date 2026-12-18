@@ -55,6 +55,13 @@ cloudcompliance drift
 cloudcompliance serve   # → http://localhost:8080
 ```
 
+## What's New in v2.5
+
+- Pull request audit now builds and compares fresh base and proposed Terraform JSON plans. It writes the assessment to the GitHub job summary without requiring a committed state file.
+- AWS rules cover standalone security group ingress, RDS clusters, S3 public access blocks, and suspended bucket versioning.
+- Plan and applied state reports have separate files and appear side by side in the dashboard. The [report JSON schema](docs/report-schema.md) documents consumer compatibility.
+- Dependency updates, the Checkov review decision, AWS provider 6 migration findings, and scan cost measurements are recorded under [`docs/`](docs/).
+
 ## What's New in v2.4
 
 - Read raw `terraform.tfstate` and machine readable `terraform show -json` state or plan exports. Plan reports identify their source and treat unknown security settings as unavailable evidence.

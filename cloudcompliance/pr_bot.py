@@ -18,6 +18,7 @@ from cloudcompliance.report import (
     extract_resources,
     load_controls,
     load_tfstate,
+    get_source_type,
 )
 
 console = Console()
@@ -39,6 +40,7 @@ def generate_pr_comment(
     min_score: int = 80,
     fail_on_regression: bool = False,
     current_hash: str = "",
+    source_type: str = "terraform_state",
 ) -> Tuple[str, bool]:
     """
     Generate rich Markdown PR comment and determine pass/fail compliance status.
@@ -63,6 +65,7 @@ def generate_pr_comment(
 
     lines = [
         f"## 🛡️ CloudCompliance PR Assessment — {fw_title}",
+        f"**Source:** {'Proposed Terraform plan' if source_type == 'terraform_plan' else 'Applied Terraform state'}",
         "",
         f"{score_badge} &nbsp; {status_badge}",
         "",
@@ -136,7 +139,7 @@ def generate_pr_comment(
 
     lines.append("")
     if current_hash:
-        lines.append(f"**State SHA-256 Fingerprint:** `{current_hash}`  ")
+        lines.append(f"**Input SHA-256 Fingerprint:** `{current_hash}`  ")
     lines.append(f"*Automated compliance gate evaluated by [CloudCompliance](https://github.com/KADHIRAVANEG/terraform-aws-cloudcompliance)*")
 
     comment = "\n".join(lines)
@@ -251,6 +254,7 @@ def run_pr_check(
         min_score=min_score,
         fail_on_regression=fail_on_regression,
         current_hash=current_hash,
+        source_type=get_source_type(current_state),
     )
 
     # 3. Output to file if requested

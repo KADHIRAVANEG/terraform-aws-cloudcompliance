@@ -167,93 +167,21 @@ def get_resource_provider(res_type: str) -> str:
 
 
 def evaluate_deep_attributes(resources: list) -> dict:
-    """
-    Inspect individual resource attributes for security violations and compliance gaps.
-    Evaluates individual configurations rather than mere resource type existence.
-    """
-    violations_by_control = {}
-
-    def add_violation(control_id: str, message: str):
-        violations_by_control.setdefault(control_id, []).append(message)
-
-    for r in resources:
-        res_type = r.get("type", "")
-        res_name = r.get("name", "unnamed")
-        attrs = r.get("attributes") or {}
-        required_evidence = {
-            "aws_security_group": ("CC6.1", ["ingress"]),
-            "aws_default_security_group": ("CC6.1", ["ingress"]),
-            "aws_kms_key": ("CC6.7", ["enable_key_rotation"]),
-            "aws_db_instance": ("CC6.7", ["storage_encrypted"]),
-            "aws_ebs_volume": ("CC6.7", ["encrypted"]),
-        }
-        if res_type in required_evidence:
-            cid, fields = required_evidence[res_type]
-            unknown = r.get("unknown_attributes", {})
-            if any(attrs.get(field) is None or unknown is True or _has_unknown_value(unknown.get(field) if isinstance(unknown, dict) else unknown) for field in fields):
-                add_violation(cid, f"Configuration evidence unavailable for '{res_name}': {', '.join(fields)}")
-
-        # 1. CC6.1 Logical Access / Boundary Exposure
-        if res_type in ("aws_security_group", "aws_default_security_group"):
-            ingress_rules = attrs.get("ingress", []) or []
-            for rule in ingress_rules:
-                if not isinstance(rule, dict):
-                    add_violation("CC6.1", f"Configuration evidence unavailable for '{res_name}': ingress rule")
-                    continue
-                cidrs = (rule.get("cidr_blocks") or []) + (rule.get("ipv6_cidr_blocks") or [])
-                if "0.0.0.0/0" in cidrs or "::/0" in cidrs:
-                    from_port = rule.get("from_port")
-                    to_port = rule.get("to_port")
-                    all_protocols = str(rule.get("protocol")) == "-1"
-                    port_protocol = str(rule.get("protocol", "tcp")).lower() in ("tcp", "udp", "6", "17")
-                    def includes(port):
-                        return all_protocols or (port_protocol and isinstance(from_port, int) and isinstance(to_port, int) and from_port <= port <= to_port)
-                    if any(includes(port) for port in (22, 3389)):
-                        add_violation("CC6.1", f"Security group '{res_name}' allows unrestricted ingress on management port ({from_port}-{to_port}) from a public CIDR")
-                    elif any(includes(port) for port in (3306, 5432, 27017, 6379)):
-                        add_violation("CC6.1", f"Security group '{res_name}' allows unrestricted database ingress ({from_port}-{to_port}) from a public CIDR")
-
-        if res_type == "aws_db_instance":
-            if attrs.get("publicly_accessible") is True:
-                add_violation("CC6.1", f"RDS database '{res_name}' is configured as publicly accessible")
-
-        # 2. CC6.7 Encryption at Rest & Key Management
-        if res_type == "aws_kms_key":
-            if attrs.get("enable_key_rotation") is False:
-                add_violation("CC6.7", f"KMS key '{res_name}' has automatic cryptographic rotation disabled")
-
-        if res_type == "aws_db_instance":
-            if attrs.get("storage_encrypted") is False:
-                add_violation("CC6.7", f"RDS database '{res_name}' has storage encryption disabled")
-
-        if res_type == "aws_ebs_volume":
-            if attrs.get("encrypted") is False:
-                add_violation("CC6.7", f"EBS volume '{res_name}' is unencrypted at rest")
-
-        # 3. A1.1 Availability & Automated Backups
-        if res_type == "aws_db_instance":
-            retention = attrs.get("backup_retention_period", 1)
-            if retention is not None and int(retention) == 0:
-                add_violation("A1.1", f"RDS database '{res_name}' has automated backup retention set to 0 days (disabled)")
-
-    return violations_by_control
+    from cloudcompliance.policies.aws import evaluate_aws_resources
+    return evaluate_aws_resources(resources)
 
 
 def evaluate_controls(resources: list, controls: dict, provider: str = "auto", framework: str = "soc2") -> dict:
     found_types = set(r["type"] for r in resources if r.get("type"))
     deep_violations = evaluate_deep_attributes(resources)
-    mappings = {
-        "hipaa": {"CC6.1": "164.312(a)(1)", "CC6.7": "164.312(a)(2)(iv)"},
-        "pcidss": {"CC6.1": "Req-1", "CC6.7": "Req-3"},
-    }
     # Existing programmatic callers may supply controls without the framework argument.
     if framework == "soc2":
         if "164.312(a)(1)" in controls:
             framework = "hipaa"
         elif "Req-1" in controls:
             framework = "pcidss"
-    if framework in mappings:
-        deep_violations = {mappings[framework].get(cid, cid): messages for cid, messages in deep_violations.items()}
+    from cloudcompliance.policies.frameworks import map_violations
+    deep_violations = map_violations(deep_violations, framework)
 
     # Determine which cloud providers to evaluate
     if provider and provider != "auto" and provider != "all":
@@ -305,7 +233,8 @@ def evaluate_controls(resources: list, controls: dict, provider: str = "auto", f
 def save_markdown(results: dict, resources: list, score: int, pass_count: int, framework: str = "soc2", output_dir: Path = None, source_type: str = "terraform_state"):
     out_dir = Path(output_dir) if output_dir else get_default_compliance_dir()
     out_dir.mkdir(parents=True, exist_ok=True)
-    md_path = out_dir / f"{framework}_compliance_report.md"
+    suffix = "plan_report" if source_type == "terraform_plan" else "compliance_report"
+    md_path = out_dir / f"{framework}_{suffix}.md"
     with open(md_path, "w") as f:
         f.write(f"# CloudCompliance — {framework.upper()} Evidence Report\n\n")
         f.write(f"**Generated:** {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}  \n")
@@ -332,7 +261,7 @@ def save_markdown(results: dict, resources: list, score: int, pass_count: int, f
         f.write("- NIST SP 800-53 Rev 5\n")
     console.print(f"[dim]Markdown report → {md_path}[/dim]")
 
-    if framework == "soc2":
+    if framework == "soc2" and source_type != "terraform_plan":
         legacy_md = out_dir / "compliance_report.md"
         with open(legacy_md, "w") as f:
             with open(md_path) as src:
@@ -395,10 +324,11 @@ def print_report(results: dict, resources: list, output_path: Path = None, frame
                 console.print(f"  [dim]{control_id}[/dim] → [red]{v}[/red]")
 
     output = {
+        "schema_version": "1.0.0",
         "tool_version": __version__,
         "framework": framework,
         "source_type": source_type,
-        "generated_at": datetime.now().isoformat(),
+        "generated_at": datetime.now().astimezone().isoformat(),
         "total_resources": len(resources),
         "compliance_score": score,
         "controls": results,
@@ -407,8 +337,9 @@ def print_report(results: dict, resources: list, output_path: Path = None, frame
     out_dir = Path(output_dir) if output_dir else get_default_compliance_dir()
     out_dir.mkdir(parents=True, exist_ok=True)
 
+    suffix = "plan_report" if source_type == "terraform_plan" else "compliance_report"
     if output_path is None:
-        target_output_path = out_dir / f"{framework}_compliance_report.json"
+        target_output_path = out_dir / f"{framework}_{suffix}.json"
     else:
         target_output_path = Path(output_path)
         target_output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -418,7 +349,7 @@ def print_report(results: dict, resources: list, output_path: Path = None, frame
     console.print()
     console.print(f"[dim]Evidence saved → {target_output_path}[/dim]")
 
-    if framework == "soc2" and output_path is None:
+    if framework == "soc2" and output_path is None and source_type != "terraform_plan":
         legacy_path = out_dir / "compliance_report.json"
         with open(legacy_path, "w") as f:
             json.dump(output, f, indent=2)
@@ -428,7 +359,7 @@ def print_report(results: dict, resources: list, output_path: Path = None, frame
     if pdf:
         try:
             from cloudcompliance.pdf_report import generate_pdf_report
-            pdf_path = out_dir / f"{framework}_compliance_report.pdf"
+            pdf_path = out_dir / f"{framework}_{suffix}.pdf"
             generate_pdf_report(
                 results=results,
                 resources=resources,
@@ -447,17 +378,17 @@ def print_report(results: dict, resources: list, output_path: Path = None, frame
         try:
             from cloudcompliance.sarif import generate_sarif, save_sarif
             sarif_data = generate_sarif(results, framework=framework, source_type=source_type)
-            sarif_path = out_dir / f"{framework}_compliance_report.sarif"
+            sarif_path = out_dir / f"{framework}_{suffix}.sarif"
             save_sarif(sarif_data, sarif_path)
             console.print(f"[green]SARIF report → {sarif_path}[/green]")
         except Exception as e:
             console.print(f"[yellow]Warning: Could not generate SARIF report: {e}[/yellow]")
 
-    from cloudcompliance.history import save_score
-    save_score(target_output_path, framework=framework)
-    # Multi-channel notification
-    from cloudcompliance.notifications import notify_compliance_score
-    notify_compliance_score(score, pass_count, len(results), len(resources), framework=framework)
+    if source_type != "terraform_plan":
+        from cloudcompliance.history import save_score
+        save_score(target_output_path, framework=framework)
+        from cloudcompliance.notifications import notify_compliance_score
+        notify_compliance_score(score, pass_count, len(results), len(resources), framework=framework)
 
 
 def run(tfstate_path: str = None, output_path: str = None, framework: str = "soc2", provider: str = "auto", output_dir: Path = None, pdf: bool = False, sarif: bool = False):
