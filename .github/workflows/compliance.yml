@@ -39,9 +39,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: 1.17.3
+          terraform_wrapper: false
 
       - name: Terraform Format Check
         run: |
@@ -67,7 +68,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Run Checkov
-        uses: bridgecrewio/checkov-action@master
+        uses: bridgecrewio/checkov-action@172e92467db810283fc976574dcdd08a704bc432 # pinned 2026-12-18
         with:
           directory: terraform/
           framework: terraform
@@ -120,9 +121,10 @@ jobs:
           aws configure set default.region us-east-1
 
       - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: 1.17.3
+          terraform_wrapper: false
 
       - name: Deploy to LocalStack
         run: |
@@ -134,6 +136,11 @@ jobs:
 
       - name: Run Compliance Report
         run: cloudcompliance report --pdf --fail-under 100
+
+      - name: Test Terraform plan reporting against LocalStack
+        env:
+          RUN_LOCALSTACK_PLAN_TEST: '1'
+        run: python -m unittest tests.integration.test_plan_localstack
       
       - name: Run Drift Detection
         run: cloudcompliance drift --endpoint http://localhost:4566

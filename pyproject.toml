@@ -52,11 +52,12 @@ include = ["cloudcompliance*"]
 version = {attr = "cloudcompliance.__version__"}
 
 [tool.setuptools.package-data]
-cloudcompliance = ["*.json"]
+cloudcompliance = ["*.json", "schemas/*.json"]
 
 [project.optional-dependencies]
 dev = [
   "pytest>=9.2.0",
   "ruff>=0.17.8",
   "httpx2>=2.18.1",
+  "jsonschema>=4.25.0",
 ]

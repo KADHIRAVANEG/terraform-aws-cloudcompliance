@@ -73,12 +73,12 @@ class TerraformJSONCompatibilityTests(unittest.TestCase):
             command = [str(Path(sys.executable).with_name("cloudcompliance")), "report", "--input", str(plan), "--output-dir", str(output), "--fail-under", "80", "--sarif"]
             result = subprocess.run(command, cwd=root, env=env, capture_output=True, text=True)
             self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-            report = json.loads((output / "soc2_compliance_report.json").read_text())
+            report = json.loads((output / "soc2_plan_report.json").read_text())
             self.assertEqual(report["source_type"], "terraform_plan")
             self.assertEqual(report["tool_version"], __version__)
             self.assertEqual(report["compliance_score"], 0)
-            self.assertTrue((output / "soc2_compliance_report.md").exists())
-            self.assertTrue((output / "soc2_compliance_report.sarif").exists())
+            self.assertTrue((output / "soc2_plan_report.md").exists())
+            self.assertTrue((output / "soc2_plan_report.sarif").exists())
 
     def test_cli_version_matches_package(self):
         result = subprocess.run([str(Path(sys.executable).with_name("cloudcompliance")), "--version"], capture_output=True, text=True)

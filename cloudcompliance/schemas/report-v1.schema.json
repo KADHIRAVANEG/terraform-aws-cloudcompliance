@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/KADHIRAVANEG/terraform-aws-cloudcompliance/main/cloudcompliance/schemas/report-v1.schema.json",
+  "title": "CloudCompliance report v1",
+  "type": "object",
+  "required": ["schema_version", "tool_version", "framework", "source_type", "generated_at", "total_resources", "compliance_score", "controls"],
+  "properties": {
+    "schema_version": {"type": "string", "pattern": "^1\\.[0-9]+\\.[0-9]+$"},
+    "tool_version": {"type": "string"},
+    "framework": {"enum": ["soc2", "hipaa", "pcidss"]},
+    "source_type": {"enum": ["terraform_plan", "terraform_state", "live_aws"]},
+    "generated_at": {"type": "string", "format": "date-time"},
+    "total_resources": {"type": "integer", "minimum": 0},
+    "compliance_score": {"type": "integer", "minimum": 0, "maximum": 100},
+    "controls": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["title", "description", "status", "matched", "missing", "violations"],
+        "properties": {
+          "title": {"type": "string"},
+          "description": {"type": "string"},
+          "status": {"enum": ["PASS", "PARTIAL", "FAIL"]},
+          "matched": {"type": "array", "items": {"type": "string"}},
+          "missing": {"type": "array", "items": {"type": "string"}},
+          "violations": {"type": "array", "items": {"type": "string"}}
+        },
+        "additionalProperties": true
+      }
+    }
+  },
+  "additionalProperties": true
+}

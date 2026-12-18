@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.5.0] - 2026-12-18
+
+### Added
+- Fresh base and proposed Terraform plan comparison in pull request CI, with a LocalStack plan integration test.
+- Versioned AWS policy rules and framework mappings, covering standalone ingress, S3 access and versioning, and RDS clusters.
+- Separate plan reports and side-by-side dashboard summaries for applied and proposed infrastructure.
+- JSON report schema v1, dependency update policy, provider 6 migration review, and synthetic scan cost benchmark.
+
+### Changed
+- Pinned Checkov and Terraform setup actions to verified commits. Checkov remains advisory while existing findings are reviewed.
+- Added weekly Dependabot proposals for Python, GitHub Actions, and Docker.
+
+---
+
 ## [2.4.0] - 2026-12-18
 
 ### Added

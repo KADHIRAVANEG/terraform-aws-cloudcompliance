@@ -167,6 +167,7 @@ def get_status(framework: str = "soc2", request: Request = None):
     report = load_json(COMPLIANCE_DIR / f"{fw}_compliance_report.json")
     if not report and fw == "soc2":
         report = load_json(COMPLIANCE_DIR / "compliance_report.json")
+    planned_report = load_json(COMPLIANCE_DIR / f"{fw}_plan_report.json")
 
     # If report file doesn't exist yet, evaluate from available tfstate dynamically
     if not report:
@@ -181,6 +182,7 @@ def get_status(framework: str = "soc2", request: Request = None):
                 pass_count = sum(1 for r in results.values() if r.get("status") == "PASS")
                 score = int((pass_count / len(results)) * 100) if results else 0
                 report = {
+                    "source_type": "terraform_state",
                     "compliance_score": score,
                     "total_resources": len(resources),
                     "controls": results,
@@ -201,6 +203,14 @@ def get_status(framework: str = "soc2", request: Request = None):
             "total_resources": report.get("total_resources", 0),
             "controls": report.get("controls", {}),
             "generated_at": report.get("generated_at", ""),
+            "source_type": report.get("source_type", "terraform_state"),
+        },
+        "planned": {
+            "score": planned_report.get("compliance_score"),
+            "total_resources": planned_report.get("total_resources", 0),
+            "controls": planned_report.get("controls", {}),
+            "generated_at": planned_report.get("generated_at", ""),
+            "source_type": "terraform_plan" if planned_report else "",
         },
         "drift": {
             "count": drift.get("drift_count", 0),
@@ -384,6 +394,9 @@ nav{display:flex;justify-content:space-between;align-items:center;padding:0 1.5r
 .ring-wrap svg{transform:rotate(-90deg)}
 .ring-num{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:600}
 .grid-main{display:grid;grid-template-columns:1fr 340px;gap:14px;margin-bottom:1.5rem}
+.source-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-bottom:1.5rem}
+.source-score{font-size:25px;font-weight:600;margin:8px 0 4px}
+.source-detail{font-size:12px;color:var(--muted);line-height:1.5}
 .card{background:var(--s1);border:1px solid var(--border);border-radius:12px;padding:1.25rem}
 .card-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem;padding-bottom:10px;border-bottom:1px solid var(--border)}
 .card-title{font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;display:flex;align-items:center;gap:6px}
@@ -425,6 +438,7 @@ nav{display:flex;justify-content:space-between;align-items:center;padding:0 1.5r
 @media(max-width:768px){
   .kpi-row{grid-template-columns:1fr 1fr}
   .grid-main{grid-template-columns:1fr}
+  .source-grid{grid-template-columns:1fr}
   .actions-row{grid-template-columns:1fr}
 }
 </style>
@@ -448,6 +462,10 @@ nav{display:flex;justify-content:space-between;align-items:center;padding:0 1.5r
 </nav>
 
 <div class="page">
+  <div class="source-grid" aria-label="Infrastructure source comparison">
+    <div class="card"><div class="card-header"><span class="card-title">Applied state</span><span class="card-meta" id="appliedDate">No report</span></div><div class="source-score" id="appliedScore">—</div><div class="source-detail" id="appliedDetail">Run a report from applied Terraform state.</div></div>
+    <div class="card"><div class="card-header"><span class="card-title">Proposed plan</span><span class="card-meta" id="plannedDate">No report</span></div><div class="source-score" id="plannedScore">—</div><div class="source-detail" id="plannedDetail">Run a report from terraform show -json.</div></div>
+  </div>
   <div class="kpi-row">
     <div class="kpi">
       <div class="kpi-label"><i class="ti ti-shield-check"></i> <span id="fwLabel">SOC2</span> Score</div>
@@ -651,7 +669,15 @@ function escapeHtml(value) {
 }
 
 function render(data) {
-  const { compliance, drift, remediation, history } = data;
+  const { compliance, planned, drift, remediation, history } = data;
+  const hasApplied = Boolean(compliance.generated_at);
+  document.getElementById('appliedScore').textContent = hasApplied ? compliance.score + '%' : '—';
+  document.getElementById('appliedDate').textContent = hasApplied ? compliance.generated_at.slice(0, 16).replace('T', ' ') : 'No report';
+  document.getElementById('appliedDetail').textContent = hasApplied ? compliance.total_resources + ' resources evaluated · ' + compliance.source_type.replaceAll('_', ' ') : 'Run a report from applied Terraform state.';
+  const hasPlan = planned && planned.generated_at;
+  document.getElementById('plannedScore').textContent = hasPlan ? planned.score + '%' : '—';
+  document.getElementById('plannedDate').textContent = hasPlan ? planned.generated_at.slice(0, 16).replace('T', ' ') : 'No report';
+  document.getElementById('plannedDetail').textContent = hasPlan ? planned.total_resources + ' resources evaluated · proposed infrastructure' : 'Run a report from terraform show -json.';
   const score = compliance.score || 0;
   const controls = compliance.controls || {};
   const passing = Object.values(controls).filter(c => c.status === 'PASS').length;
@@ -663,16 +689,16 @@ function render(data) {
   ring.style.strokeDashoffset = offset;
   ring.style.stroke = score === 100 ? '#1D9E75' : score >= 80 ? '#3b82f6' : score >= 50 ? '#f59e0b' : '#ef4444';
 
-  document.getElementById('ringNum').textContent = score + '%';
-  document.getElementById('scoreLabel').textContent = score === 100 ? 'Compliant' : score >= 80 ? 'Passing' : score >= 50 ? 'Partial' : 'Non-compliant';
+  document.getElementById('ringNum').textContent = hasApplied ? score + '%' : '—';
+  document.getElementById('scoreLabel').textContent = !hasApplied ? 'No applied report' : score === 100 ? 'Compliant' : score >= 80 ? 'Passing' : score >= 50 ? 'Partial' : 'Non-compliant';
   document.getElementById('scoreLabel').style.color = score === 100 ? 'var(--green)' : score >= 80 ? 'var(--blue-text)' : score >= 50 ? 'var(--yellow-text)' : 'var(--red-text)';
   document.getElementById('controlsSub').textContent = passing + '/' + total + ' passing';
 
   const sb = document.getElementById('scoreBadge');
   sb.className = 'kpi-badge ' + (score >= 80 ? 'bg-green' : 'bg-yellow');
-  sb.innerHTML = score === 100 ? '<i class="ti ti-check"></i> Audit Ready' : score >= 80 ? '<i class="ti ti-check"></i> Guardrails Passing' : '<i class="ti ti-alert-triangle"></i> Remediation Required';
+  sb.innerHTML = !hasApplied ? 'Awaiting applied report' : score === 100 ? '<i class="ti ti-check"></i> Audit Ready' : score >= 80 ? '<i class="ti ti-check"></i> Guardrails Passing' : '<i class="ti ti-alert-triangle"></i> Remediation Required';
 
-  document.getElementById('resourceVal').textContent = compliance.total_resources || '–';
+  document.getElementById('resourceVal').textContent = hasApplied ? compliance.total_resources : '–';
 
   const dc = drift.count || 0;
   const incomplete = drift.status === 'INCOMPLETE';
