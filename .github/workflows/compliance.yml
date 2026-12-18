@@ -41,7 +41,7 @@ jobs:
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v3
         with:
-        terraform_version: 1.17.3
+          terraform_version: 1.17.3
 
       - name: Terraform Format Check
         run: |
@@ -122,7 +122,7 @@ jobs:
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v3
         with:
-        terraform_version: 1.17.3
+          terraform_version: 1.17.3
 
       - name: Deploy to LocalStack
         run: |
