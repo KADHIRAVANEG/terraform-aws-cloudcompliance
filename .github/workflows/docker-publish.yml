@@ -6,6 +6,9 @@ on:
     paths:
       - 'Dockerfile'
       - 'cloudcompliance/**'
+      - 'pyproject.toml'
+      - 'README.md'
+      - 'LICENSE'
       - '.github/workflows/docker-publish.yml'
 
 jobs:

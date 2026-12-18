@@ -9,6 +9,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, Any, List, Optional
+from cloudcompliance import __version__
 
 
 def generate_sarif(
@@ -16,6 +17,7 @@ def generate_sarif(
     framework: str = "soc2",
     drift_findings: Optional[List[Dict[str, Any]]] = None,
     target_file: str = "terraform/main.tf",
+    source_type: str = "terraform_state",
 ) -> Dict[str, Any]:
     """
     Generate an OASIS SARIF v2.1.0 compliant dictionary from compliance evaluation
@@ -125,7 +127,7 @@ def generate_sarif(
                 "tool": {
                     "driver": {
                         "name": "CloudCompliance",
-                        "version": "2.2.0",
+                        "version": __version__,
                         "informationUri": "https://github.com/KADHIRAVANEG/terraform-aws-cloudcompliance",
                         "rules": rules,
                     }
@@ -137,6 +139,7 @@ def generate_sarif(
                     }
                 ],
                 "results": findings,
+                "properties": {"sourceType": source_type},
             }
         ],
     }

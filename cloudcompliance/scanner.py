@@ -381,5 +381,6 @@ class LiveAWSScanner:
             output_dir=out_dir,
             pdf=pdf,
             sarif=sarif,
+            source_type="live_aws",
         )
         return results

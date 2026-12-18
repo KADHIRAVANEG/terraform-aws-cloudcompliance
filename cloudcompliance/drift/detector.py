@@ -51,24 +51,10 @@ class DriftDetector:
         return load_tfstate(str(self.tfstate_path))
 
     def extract_tfstate_resources(self, tfstate: dict) -> dict:
-        resources = {}
-        for resource in tfstate.get("resources", []):
-            if resource.get("mode", "managed") != "managed":
-                continue
-            rtype = resource.get("type")
-            rname = resource.get("name")
-            instances = resource.get("instances", [])
-            for instance in instances:
-                if instance.get("deposed"):
-                    continue
-                attrs = instance.get("attributes") or {}
-                key = f"{rtype}.{rname}"
-                if resource.get("module"):
-                    key = f"{resource['module']}.{key}"
-                if "index_key" in instance:
-                    key += f"[{json.dumps(instance['index_key'])}]"
-                resources[key] = attrs
-        return resources
+        from cloudcompliance.report import extract_resources, get_source_type
+        if get_source_type(tfstate) == "terraform_plan":
+            raise ValueError("Drift detection requires applied Terraform state. Use report to assess a plan")
+        return {resource["address"]: resource["attributes"] for resource in extract_resources(tfstate)}
 
     def check_s3_buckets(self, tfstate_resources: dict):
         console.print("[dim]Checking S3 buckets...[/dim]")

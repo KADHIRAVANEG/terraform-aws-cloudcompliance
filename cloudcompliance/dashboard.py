@@ -18,6 +18,7 @@ from typing import Optional
 from fastapi import FastAPI, Query, Request, Header, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
+from cloudcompliance import __version__
 
 
 VALID_FRAMEWORKS = {"soc2", "hipaa", "pcidss"}
@@ -98,7 +99,7 @@ def get_compliance_dir() -> Path:
 
 COMPLIANCE_DIR = get_compliance_dir()
 
-app = FastAPI(title="CloudCompliance Interactive Dashboard", version="2.3.0")
+app = FastAPI(title="CloudCompliance Interactive Dashboard", version=__version__)
 
 app.add_middleware(
     CORSMiddleware,
@@ -267,7 +268,7 @@ def download_audit_bundle(request: Request = None):
     timestamp_str = datetime.now().strftime("%Y%m%d-%H%M%S")
     manifest = {
         "generated_at": datetime.now().isoformat(),
-        "platform": "CloudCompliance v2.1.0",
+        "platform": f"CloudCompliance v{__version__}",
         "scope": "AWS Cloud Security & Regulatory Compliance",
         "files": {},
     }

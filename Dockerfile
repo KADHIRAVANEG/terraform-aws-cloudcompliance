@@ -1,4 +1,4 @@
-FROM python:3.11-slim
+FROM python:3.15-slim
 
 LABEL maintainer="Kadhiravan E.G."
 LABEL description="CloudCompliance — SOC2 Evidence Report Generator"

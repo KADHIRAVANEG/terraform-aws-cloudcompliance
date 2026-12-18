@@ -10,6 +10,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
+from cloudcompliance import __version__
 
 
 def compute_evidence_fingerprint(results: dict, resources: list, tfstate_path: Optional[str] = None) -> str:
@@ -38,6 +39,7 @@ def generate_pdf_report(
     output_path: Optional[Path] = None,
     tfstate_path: Optional[str] = None,
     organization: str = "CloudCompliance Client Infrastructure",
+    source_type: str = "terraform_state",
 ) -> Path:
     """
     Generate an executive PDF compliance audit report using ReportLab.
@@ -211,9 +213,9 @@ def generate_pdf_report(
         ],
         [
             Paragraph("<b>Assessed Scope:</b>", meta_style),
-            Paragraph("AWS Cloud Infrastructure (IaC Baseline)", meta_style),
+            Paragraph("Planned infrastructure (Terraform plan)" if source_type == "terraform_plan" else "Cloud Infrastructure Baseline", meta_style),
             Paragraph("<b>Auditor Tool:</b>", meta_style),
-            Paragraph("CloudCompliance Engine v2.1.0", meta_style),
+            Paragraph(f"CloudCompliance Engine v{__version__}", meta_style),
         ],
         [
             Paragraph("<b>SHA-256 Fingerprint:</b>", meta_style),

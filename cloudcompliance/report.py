@@ -13,6 +13,7 @@ from rich.console import Console
 from rich.table import Table
 from rich.panel import Panel
 from rich import box
+from cloudcompliance import __version__
 
 console = Console()
 
@@ -72,6 +73,41 @@ def load_tfstate(path: str) -> dict:
 
 
 def extract_resources(tfstate: dict) -> list:
+    """Normalize raw state and Terraform show JSON into resource instances."""
+    if not isinstance(tfstate, dict):
+        raise ValueError("Terraform input must be a JSON object")
+    if "format_version" in tfstate:
+        version = str(tfstate["format_version"])
+        if version.split(".")[0] != "1":
+            raise ValueError(f"Unsupported Terraform JSON format version {version}")
+    if tfstate.get("errored") is True:
+        raise ValueError("Terraform planning failed. Generate a successful plan before reporting")
+
+    if "planned_values" in tfstate or "values" in tfstate:
+        values = tfstate.get("planned_values") if "planned_values" in tfstate else tfstate["values"]
+        if not isinstance(values, dict):
+            raise ValueError("Terraform values must be a JSON object")
+        unknowns = {
+            change["address"]: change.get("change", {}).get("after_unknown", {})
+            for change in tfstate.get("resource_changes", [])
+            if "address" in change and not change.get("deposed")
+        }
+        resources = []
+        modules = [values.get("root_module") or {}]
+        while modules:
+            module = modules.pop()
+            if not isinstance(module, dict):
+                raise ValueError("Terraform module must be a JSON object")
+            module_address = module.get("address", "root")
+            for resource in module.get("resources", []):
+                if resource.get("mode", "managed") != "managed":
+                    continue
+                record = _resource_record(resource, resource.get("values") or {}, module_address, resource.get("index"))
+                record["unknown_attributes"] = unknowns.get(record["address"], {})
+                resources.append(record)
+            modules.extend(reversed(module.get("child_modules", [])))
+        return resources
+
     resources = []
     for resource in tfstate.get("resources", []):
         if resource.get("mode", "managed") != "managed":
@@ -81,15 +117,41 @@ def extract_resources(tfstate: dict) -> list:
             if instance.get("deposed"):
                 continue
             attrs = instance.get("attributes") or {}
-            resources.append({
-                "type": resource.get("type"),
-                "name": resource.get("name"),
-                "module": resource.get("module", "root"),
-                "index_key": instance.get("index_key"),
-                "attributes": attrs,
-                "tags": attrs.get("tags") or {},
-            })
+            resources.append(_resource_record(resource, attrs, resource.get("module", "root"), instance.get("index_key")))
     return resources
+
+
+def _resource_record(resource: dict, attributes: dict, module: str, index) -> dict:
+    if not isinstance(attributes, dict):
+        raise ValueError("Resource attributes must be a JSON object")
+    address = f"{resource.get('type')}.{resource.get('name')}"
+    if module != "root":
+        address = f"{module}.{address}"
+    if index is not None:
+        address += f"[{json.dumps(index)}]"
+    return {
+        "type": resource.get("type"),
+        "name": resource.get("name"),
+        "address": resource.get("address", address),
+        "module": module,
+        "index_key": index,
+        "attributes": attributes,
+        "tags": attributes.get("tags") or {},
+    }
+
+
+def get_source_type(tfstate: dict) -> str:
+    if "planned_values" in tfstate:
+        return "terraform_plan"
+    return "terraform_state"
+
+
+def _has_unknown_value(value) -> bool:
+    if isinstance(value, dict):
+        return any(_has_unknown_value(item) for item in value.values())
+    if isinstance(value, list):
+        return any(_has_unknown_value(item) for item in value)
+    return value is True
 
 
 def get_resource_provider(res_type: str) -> str:
@@ -127,13 +189,17 @@ def evaluate_deep_attributes(resources: list) -> dict:
         }
         if res_type in required_evidence:
             cid, fields = required_evidence[res_type]
-            if any(attrs.get(field) is None for field in fields):
+            unknown = r.get("unknown_attributes", {})
+            if any(attrs.get(field) is None or unknown is True or _has_unknown_value(unknown.get(field) if isinstance(unknown, dict) else unknown) for field in fields):
                 add_violation(cid, f"Configuration evidence unavailable for '{res_name}': {', '.join(fields)}")
 
         # 1. CC6.1 Logical Access / Boundary Exposure
         if res_type in ("aws_security_group", "aws_default_security_group"):
             ingress_rules = attrs.get("ingress", []) or []
             for rule in ingress_rules:
+                if not isinstance(rule, dict):
+                    add_violation("CC6.1", f"Configuration evidence unavailable for '{res_name}': ingress rule")
+                    continue
                 cidrs = (rule.get("cidr_blocks") or []) + (rule.get("ipv6_cidr_blocks") or [])
                 if "0.0.0.0/0" in cidrs or "::/0" in cidrs:
                     from_port = rule.get("from_port")
@@ -236,14 +302,15 @@ def evaluate_controls(resources: list, controls: dict, provider: str = "auto", f
     return results
 
 
-def save_markdown(results: dict, resources: list, score: int, pass_count: int, framework: str = "soc2", output_dir: Path = None):
+def save_markdown(results: dict, resources: list, score: int, pass_count: int, framework: str = "soc2", output_dir: Path = None, source_type: str = "terraform_state"):
     out_dir = Path(output_dir) if output_dir else get_default_compliance_dir()
     out_dir.mkdir(parents=True, exist_ok=True)
     md_path = out_dir / f"{framework}_compliance_report.md"
     with open(md_path, "w") as f:
         f.write(f"# CloudCompliance — {framework.upper()} Evidence Report\n\n")
         f.write(f"**Generated:** {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}  \n")
-        f.write(f"**Total resources provisioned:** {len(resources)}  \n")
+        f.write(f"**Source:** {source_type.replace('_', ' ')}  \n")
+        f.write(f"**Total resources evaluated:** {len(resources)}  \n")
         f.write(f"**Compliance score:** {score}% ({pass_count}/{len(results)} controls passing)\n\n")
         f.write("## Control Coverage\n\n")
         f.write("| Control | Title | Status | Matched Resources |\n")
@@ -272,12 +339,12 @@ def save_markdown(results: dict, resources: list, score: int, pass_count: int, f
                 f.write(src.read())
 
 
-def print_report(results: dict, resources: list, output_path: Path = None, framework: str = "soc2", output_dir: Path = None, pdf: bool = False, tfstate_path: str = None, sarif: bool = False):
+def print_report(results: dict, resources: list, output_path: Path = None, framework: str = "soc2", output_dir: Path = None, pdf: bool = False, tfstate_path: str = None, sarif: bool = False, source_type: str = "terraform_state"):
     console.print()
     console.print(Panel.fit(
         f"[bold cyan]CloudCompliance — {framework.upper()} Evidence Report[/bold cyan]\n"
         f"[dim]Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}[/dim]\n"
-        f"[dim]Total resources provisioned: {len(resources)}[/dim]",
+        f"[dim]Source: {source_type.replace('_', ' ')} | Resources evaluated: {len(resources)}[/dim]",
         border_style="cyan"
     ))
     console.print()
@@ -328,6 +395,9 @@ def print_report(results: dict, resources: list, output_path: Path = None, frame
                 console.print(f"  [dim]{control_id}[/dim] → [red]{v}[/red]")
 
     output = {
+        "tool_version": __version__,
+        "framework": framework,
+        "source_type": source_type,
         "generated_at": datetime.now().isoformat(),
         "total_resources": len(resources),
         "compliance_score": score,
@@ -353,7 +423,7 @@ def print_report(results: dict, resources: list, output_path: Path = None, frame
         with open(legacy_path, "w") as f:
             json.dump(output, f, indent=2)
 
-    save_markdown(results, resources, score, pass_count, framework, output_dir=out_dir)
+    save_markdown(results, resources, score, pass_count, framework, output_dir=out_dir, source_type=source_type)
 
     if pdf:
         try:
@@ -367,6 +437,7 @@ def print_report(results: dict, resources: list, output_path: Path = None, frame
                 framework=framework,
                 output_path=pdf_path,
                 tfstate_path=tfstate_path,
+                source_type=source_type,
             )
             console.print(f"[green]Executive PDF report → {pdf_path}[/green]")
         except Exception as e:
@@ -375,7 +446,7 @@ def print_report(results: dict, resources: list, output_path: Path = None, frame
     if sarif:
         try:
             from cloudcompliance.sarif import generate_sarif, save_sarif
-            sarif_data = generate_sarif(results, framework=framework)
+            sarif_data = generate_sarif(results, framework=framework, source_type=source_type)
             sarif_path = out_dir / f"{framework}_compliance_report.sarif"
             save_sarif(sarif_data, sarif_path)
             console.print(f"[green]SARIF report → {sarif_path}[/green]")
@@ -396,7 +467,7 @@ def run(tfstate_path: str = None, output_path: str = None, framework: str = "soc
     resources = extract_resources(tfstate)
     controls = load_controls(framework)
     results = evaluate_controls(resources, controls, provider=provider)
-    print_report(results, resources, output_path=Path(output_path) if output_path else None, framework=framework, output_dir=output_dir, pdf=pdf, tfstate_path=str(resolved_state), sarif=sarif)
+    print_report(results, resources, output_path=Path(output_path) if output_path else None, framework=framework, output_dir=output_dir, pdf=pdf, tfstate_path=str(resolved_state), sarif=sarif, source_type=get_source_type(tfstate))
 
 
 def main():

@@ -3,9 +3,9 @@
 [![PyPI version](https://img.shields.io/pypi/v/cloudcompliance?color=blue)](https://pypi.org/project/cloudcompliance/)
 [![PyPI downloads](https://img.shields.io/pypi/dm/cloudcompliance)](https://pypi.org/project/cloudcompliance/)
 [![Docker](https://img.shields.io/badge/Docker-ghcr.io-2496ED?logo=docker)](https://github.com/KADHIRAVANEG/terraform-aws-cloudcompliance/pkgs/container/cloudcompliance)
-![Terraform](https://img.shields.io/badge/Terraform-1.15.6-7B42BC?logo=terraform)
+![Terraform](https://img.shields.io/badge/Terraform-1.17.3-7B42BC?logo=terraform)
 ![LocalStack](https://img.shields.io/badge/LocalStack-3.4.0-000000?logo=amazon-aws)
-![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python)
+![Python](https://img.shields.io/badge/Python-3.11%E2%80%933.15-3776AB?logo=python)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
 # CloudCompliance - SOC2-Ready AWS IaC
@@ -54,6 +54,21 @@ cloudcompliance report
 cloudcompliance drift
 cloudcompliance serve   # → http://localhost:8080
 ```
+
+## What's New in v2.4
+
+- Read raw `terraform.tfstate` and machine readable `terraform show -json` state or plan exports. Plan reports identify their source and treat unknown security settings as unavailable evidence.
+- Set `--fail-under 80` on `report` or `scan` to fail a CI job after JSON, Markdown, and requested PDF or SARIF evidence is written.
+- Run tests across Python 3.11 through 3.15. Package, CLI, dashboard, PDF, and SARIF versions now follow one value.
+
+```bash
+terraform plan -out=tfplan
+terraform show -json tfplan > plan.json
+cloudcompliance report --input plan.json --output-dir compliance --fail-under 80 --sarif
+cloudcompliance --version
+```
+
+Plan scores describe proposed infrastructure. Use an applied state or a live scan to assess deployed infrastructure. Drift detection requires applied state.
 
 ## What's New in v2.3 (Observability & Multi-Cloud Upgrade)
 

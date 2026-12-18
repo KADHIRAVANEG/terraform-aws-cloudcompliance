@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.4.0] - 2026-12-18
+
+### Added
+- Terraform `show -json` state and plan support, including nested modules, indexed resources, and unknown value evidence handling.
+- `report` and `scan` score gates with `--fail-under`, plus `--input` and `--version` CLI options.
+- Python 3.11–3.15 test matrix and package build checks.
+
+### Changed
+- Updated runtime dependency minimums and CI Terraform to 1.17.3.
+- Unified version metadata in package, CLI, dashboard, PDF, and SARIF reports.
+- Compliance reports now record whether input was a plan, applied state, or live AWS scan.
+
+### Fixed
+- Global report output flags are retained when placed before a subcommand.
+- Drift extraction accepts machine readable applied state and rejects plans.
+
+---
+
 ## [2.3.0] - 2026-11-11
 
 ### Added
