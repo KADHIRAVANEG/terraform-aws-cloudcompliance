@@ -1,12 +1,18 @@
-![SOC2 Compliance](https://github.com/KADHIRAVANEG/terraform-aws-cloudcompliance/actions/workflows/compliance.yml/badge.svg)
-[![Terraform Registry](https://img.shields.io/badge/Terraform%20Registry-cloudcompliance-7B42BC?logo=terraform)](https://registry.terraform.io/modules/KADHIRAVANEG/cloudcompliance/aws/latest)
-[![PyPI version](https://img.shields.io/pypi/v/cloudcompliance?color=blue)](https://pypi.org/project/cloudcompliance/)
-[![PyPI downloads](https://img.shields.io/pypi/dm/cloudcompliance)](https://pypi.org/project/cloudcompliance/)
-[![Docker](https://img.shields.io/badge/Docker-ghcr.io-2496ED?logo=docker)](https://github.com/KADHIRAVANEG/terraform-aws-cloudcompliance/pkgs/container/cloudcompliance)
-![Terraform](https://img.shields.io/badge/Terraform-1.17.3-7B42BC?logo=terraform)
-![LocalStack](https://img.shields.io/badge/LocalStack-3.4.0-000000?logo=amazon-aws)
-![Python](https://img.shields.io/badge/Python-3.11%E2%80%933.15-3776AB?logo=python)
-![License](https://img.shields.io/badge/License-MIT-green)
+<p align="center">
+  <a href="https://github.com/KADHIRAVANEG/terraform-aws-cloudcompliance/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/KADHIRAVANEG/terraform-aws-cloudcompliance?style=flat-square&amp;label=RELEASE&amp;labelColor=42464d&amp;color=8057e7&amp;logo=github&amp;logoColor=white"></a>
+  <a href="https://pypi.org/project/cloudcompliance/"><img alt="PyPI version" src="https://img.shields.io/pypi/v/cloudcompliance?style=flat-square&amp;label=PYPI&amp;labelColor=42464d&amp;color=e45745&amp;logo=pypi&amp;logoColor=white"></a>
+  <a href="https://github.com/KADHIRAVANEG/terraform-aws-cloudcompliance/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/KADHIRAVANEG/terraform-aws-cloudcompliance?style=flat-square&amp;label=STARS&amp;labelColor=42464d&amp;color=e7ad00&amp;logo=github&amp;logoColor=white"></a>
+</p>
+<p align="center">
+  <a href="https://registry.terraform.io/modules/KADHIRAVANEG/cloudcompliance/aws/latest"><img alt="Terraform Registry" src="https://img.shields.io/badge/TERRAFORM-REGISTRY-7952b3?style=flat-square&amp;labelColor=42464d&amp;logo=terraform&amp;logoColor=white"></a>
+  <a href="https://pypi.org/project/cloudcompliance/"><img alt="PyPI monthly downloads" src="https://img.shields.io/pypi/dm/cloudcompliance?style=flat-square&amp;label=DOWNLOADS%2FMO&amp;labelColor=42464d&amp;color=22bf69&amp;logo=pypi&amp;logoColor=white"></a>
+  <a href="https://github.com/KADHIRAVANEG/terraform-aws-cloudcompliance/actions/workflows/compliance.yml"><img alt="Compliance workflow" src="https://img.shields.io/github/actions/workflow/status/KADHIRAVANEG/terraform-aws-cloudcompliance/compliance.yml?branch=main&amp;style=flat-square&amp;label=CI&amp;labelColor=42464d&amp;color=2188ca&amp;logo=githubactions&amp;logoColor=white"></a>
+</p>
+<p align="center">
+  <a href="https://github.com/KADHIRAVANEG/terraform-aws-cloudcompliance/pkgs/container/terraform-aws-cloudcompliance"><img alt="Container image" src="https://img.shields.io/badge/CONTAINER-GHCR-2496ed?style=flat-square&amp;labelColor=42464d&amp;logo=docker&amp;logoColor=white"></a>
+  <a href="https://www.python.org/"><img alt="Supported Python versions" src="https://img.shields.io/badge/PYTHON-3.11--3.15-168ec9?style=flat-square&amp;labelColor=42464d&amp;logo=python&amp;logoColor=white"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/LICENSE-MIT-00b91f?style=flat-square&amp;labelColor=42464d"></a>
+</p>
 
 # CloudCompliance - SOC2-Ready AWS IaC
 
@@ -182,8 +188,8 @@ jobs:
   compliance-gate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: KADHIRAVANEG/terraform-aws-cloudcompliance@v2.3.0
+      - uses: actions/checkout@v7
+      - uses: KADHIRAVANEG/terraform-aws-cloudcompliance@v2.5.0
         with:
           tfstate-path: 'terraform/terraform.tfstate'
           framework: 'soc2'
@@ -207,7 +213,7 @@ jobs:
     permissions:
       security-events: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -569,7 +575,7 @@ make all            # deploy + report + drift + history
 ```hcl
 module "soc2_baseline" {
   source  = "KADHIRAVANEG/cloudcompliance/aws"
-  version = "1.5.0"
+  version = "2.5.0"
 
   project_name = "my-startup"
   environment  = "prod"
@@ -586,13 +592,13 @@ module "soc2_baseline" {
 pip install cloudcompliance
 
 # Docker
-docker pull ghcr.io/joker-53/cloudcompliance:latest
+docker pull ghcr.io/kadhiravaneg/terraform-aws-cloudcompliance:2.5.0
 docker run -v ~/cloudcompliance/terraform:/app/terraform \
-  ghcr.io/joker-53/cloudcompliance:latest
+  ghcr.io/kadhiravaneg/terraform-aws-cloudcompliance:2.5.0
 
 # Terraform Registry
 source  = "KADHIRAVANEG/cloudcompliance/aws"
-version = "1.5.0"
+version = "2.5.0"
 ```
 
 ---
