@@ -24,10 +24,12 @@ jobs:
         run: pip install build twine
 
       - name: Build package
-        run: python -m build
+        run: |
+          python -m build
+          twine check dist/*
 
       - name: Publish to PyPI
-        run: twine upload dist/* --skip-existing
+        run: twine upload dist/*
         env:
           TWINE_USERNAME: __token__
           TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
