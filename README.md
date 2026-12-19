@@ -20,6 +20,16 @@
 > with 10 controls and 46 resources - deployable in one command.
 > Includes drift detection, AI compliance assistant, score history, auto-remediation and a live dashboard.
 
+## Demo video
+
+Click the preview to watch the real, captioned demonstration.
+
+<p align="center">
+  <a href="docs/media/cloudcompliance-demo.mp4">
+    <img src="docs/media/cloudcompliance-demo.gif" alt="Local compliance report and dashboard video preview" width="920">
+  </a>
+</p>
+
 ## The Problem
 
 Startups spend 6–12 months retrofitting SOC2 controls onto infrastructure that
