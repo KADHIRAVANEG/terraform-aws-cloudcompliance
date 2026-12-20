@@ -15,3 +15,4 @@
 - [x] Show proposed plan and applied state results side by side in the dashboard.
 - [x] Add report JSON Schema v1 and compatibility guarantees. See `docs/report-schema.md`.
 - [x] Measure synthetic S3 scan time and API call scaling. See `docs/performance.md`.
+- [x] Build and smoke test the container in pull requests; update the publish action to Node.js 24. See `.github/workflows/docker-check.yml`.
