@@ -96,6 +96,13 @@ jobs:
           timeout 6m terraform -chdir="$RUNNER_TEMP/provider6-smoke" apply -input=false -auto-approve
           terraform -chdir="$RUNNER_TEMP/provider6-smoke" plan -input=false -detailed-exitcode
 
+      - name: Apply full module against LocalStack
+        run: |
+          set -euo pipefail
+          timeout 10m terraform -chdir="$RUNNER_TEMP/provider6-review" apply -input=false -auto-approve -var-file=local.tfvars
+          terraform -chdir="$RUNNER_TEMP/provider6-review" show -json > "$RUNNER_TEMP/provider6-applied-state.json"
+          test "$(terraform -chdir="$RUNNER_TEMP/provider6-review" state list | wc -l)" -gt 0
+
       - name: Show LocalStack logs on failure
         if: failure()
         run: docker logs provider6-localstack || true
