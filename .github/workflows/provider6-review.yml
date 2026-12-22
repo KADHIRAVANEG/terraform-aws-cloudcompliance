@@ -1,0 +1,96 @@
+name: AWS Provider 6 Compatibility Review
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  provider6-review:
+    name: Validate and test CloudWatch with LocalStack
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      TF_IN_AUTOMATION: '1'
+      TF_PLUGIN_CACHE_DIR: ${{ runner.temp }}/terraform-plugin-cache
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - name: Validate isolated provider 6 configuration
+        run: |
+          set -euo pipefail
+          mkdir -p "$TF_PLUGIN_CACHE_DIR" "$RUNNER_TEMP/provider6-review"
+          cp -R terraform/. "$RUNNER_TEMP/provider6-review/"
+          sed -i 's/version = "~> 5.0"/version = "~> 6.0"/' "$RUNNER_TEMP/provider6-review/main.tf"
+          grep -q 'version = "~> 6.0"' "$RUNNER_TEMP/provider6-review/main.tf"
+          terraform -chdir="$RUNNER_TEMP/provider6-review" init -backend=false -input=false -upgrade
+          terraform -chdir="$RUNNER_TEMP/provider6-review" validate
+          terraform -chdir="$RUNNER_TEMP/provider6-review" plan -refresh=false -input=false -lock=false -var-file=local.tfvars -out="$RUNNER_TEMP/provider6.tfplan"
+          terraform -chdir="$RUNNER_TEMP/provider6-review" show -json "$RUNNER_TEMP/provider6.tfplan" > "$RUNNER_TEMP/provider6-plan.json"
+
+      - name: Start LocalStack 4.14.0
+        run: |
+          set -euo pipefail
+          docker run --rm -d --name provider6-localstack -p 4566:4566 localstack/localstack:4.14.0
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://localhost:4566/_localstack/health >/dev/null; then
+              exit 0
+            fi
+            sleep 3
+          done
+          docker logs provider6-localstack
+          exit 1
+
+      - name: Apply CloudWatch alarm against LocalStack
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/provider6-smoke"
+          cat > "$RUNNER_TEMP/provider6-smoke/main.tf" <<'TF'
+          terraform {
+            required_providers {
+              aws = {
+                source  = "hashicorp/aws"
+                version = "~> 6.0"
+              }
+            }
+          }
+
+          provider "aws" {
+            region                      = "us-east-1"
+            access_key                  = "test"
+            secret_key                  = "test"
+            skip_credentials_validation = true
+            skip_metadata_api_check     = true
+            skip_requesting_account_id  = true
+            endpoints {
+              cloudwatch = "http://localhost:4566"
+            }
+          }
+
+          resource "aws_cloudwatch_metric_alarm" "probe" {
+            alarm_name          = "provider6-query-probe"
+            comparison_operator = "GreaterThanOrEqualToThreshold"
+            evaluation_periods  = 1
+            metric_name         = "Probe"
+            namespace           = "CloudCompliance/Test"
+            period              = 60
+            statistic           = "Sum"
+            threshold           = 1
+          }
+          TF
+          terraform -chdir="$RUNNER_TEMP/provider6-smoke" init -backend=false -input=false
+          timeout 6m terraform -chdir="$RUNNER_TEMP/provider6-smoke" apply -input=false -auto-approve
+          terraform -chdir="$RUNNER_TEMP/provider6-smoke" plan -input=false -detailed-exitcode
+
+      - name: Show LocalStack logs on failure
+        if: failure()
+        run: docker logs provider6-localstack || true
