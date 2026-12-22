@@ -13,7 +13,6 @@ jobs:
     timeout-minutes: 25
     env:
       TF_IN_AUTOMATION: '1'
-      TF_PLUGIN_CACHE_DIR: ${{ runner.temp }}/terraform-plugin-cache
 
     steps:
       - name: Checkout
@@ -25,10 +24,15 @@ jobs:
           terraform_version: 1.17.3
           terraform_wrapper: false
 
+      - name: Prepare plugin cache
+        run: |
+          mkdir -p "$RUNNER_TEMP/terraform-plugin-cache"
+          echo "TF_PLUGIN_CACHE_DIR=$RUNNER_TEMP/terraform-plugin-cache" >> "$GITHUB_ENV"
+
       - name: Validate isolated provider 6 configuration
         run: |
           set -euo pipefail
-          mkdir -p "$TF_PLUGIN_CACHE_DIR" "$RUNNER_TEMP/provider6-review"
+          mkdir -p "$RUNNER_TEMP/provider6-review"
           cp -R terraform/. "$RUNNER_TEMP/provider6-review/"
           sed -i 's/version = "~> 5.0"/version = "~> 6.0"/' "$RUNNER_TEMP/provider6-review/main.tf"
           grep -q 'version = "~> 6.0"' "$RUNNER_TEMP/provider6-review/main.tf"
@@ -45,6 +49,7 @@ jobs:
             if curl --fail --silent http://localhost:4566/_localstack/health >/dev/null; then
               exit 0
             fi
+            echo "Waiting for LocalStack ($attempt/60)"
             sleep 3
           done
           docker logs provider6-localstack
