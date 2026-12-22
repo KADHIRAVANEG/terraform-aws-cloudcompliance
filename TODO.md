@@ -2,6 +2,8 @@
 
 ## Next
 
+- [ ] Complete the AWS provider 6 migration test with a supported LocalStack image and disposable AWS state. Provider download stalled during the 2026-12-22 follow-up; see `docs/aws-provider-6-review.md`.
+
 - [x] Make the pull request audit workflow generate base and proposed `terraform show -json` plans. See `.github/workflows/compliance-pr.yml`.
 - [x] Add standalone security group, RDS cluster, S3 public access, and versioning checks. See `cloudcompliance/policies/aws.py`.
 - [x] Add a dependency update policy and weekly Dependabot proposals reviewed against the Python matrix. See `docs/dependency-policy.md`.

@@ -28,6 +28,13 @@ jobs:
           python -m build
           twine check dist/*
 
+      - name: Install and smoke test wheel
+        run: |
+          python -m venv "$RUNNER_TEMP/package-smoke"
+          "$RUNNER_TEMP/package-smoke/bin/python" -m pip install dist/*.whl
+          test "$("$RUNNER_TEMP/package-smoke/bin/cloudcompliance" --version)" = "cloudcompliance ${GITHUB_REF_NAME#v}"
+          "$RUNNER_TEMP/package-smoke/bin/python" -c 'import cloudcompliance, cloudcompliance.cli'
+
       - name: Publish to PyPI
         run: twine upload dist/*
         env:

@@ -6,4 +6,4 @@ For Python changes, require the five version compatibility jobs, package build, 
 
 For GitHub Actions, pin third-party actions to full commit hashes after verifying the release tag. For Terraform provider updates, test `terraform validate`, a JSON plan, and the LocalStack integration path before merging. Major provider upgrades receive a separate migration review.
 
-Checkov is pinned to a reviewed commit. Its scan remains advisory because the 2026-12-18 baseline had 31 findings. Review and resolve or document those findings before making it a required merge check. The existing compliance score gate and Terraform validation remain blocking.
+Checkov is pinned to a reviewed commit. The [Checkov baseline review](checkov-baseline.md) records 27 existing findings after four fixes. New findings fail CI; existing findings remain open work. The compliance score gate and Terraform validation remain blocking.

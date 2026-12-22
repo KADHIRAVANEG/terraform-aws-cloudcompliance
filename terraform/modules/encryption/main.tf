@@ -29,6 +29,14 @@ resource "aws_s3_bucket" "encrypted_data" {
   }
 }
 
+resource "aws_s3_bucket_versioning" "encrypted_data" {
+  bucket = aws_s3_bucket.encrypted_data.id
+
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
 resource "aws_s3_bucket_server_side_encryption_configuration" "encrypted_data" {
   bucket = aws_s3_bucket.encrypted_data.id
 

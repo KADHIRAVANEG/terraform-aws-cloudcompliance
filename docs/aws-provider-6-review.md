@@ -7,3 +7,9 @@ The [official version 6 upgrade guide](https://github.com/hashicorp/terraform-pr
 I also applied the v6 configuration against an isolated LocalStack 3.4.0 container. Most resources were created, but CloudWatch metric alarm creation repeatedly received HTTP 500 responses from LocalStack. The container logged `Operation detection failed. Missing Action in request for query-protocol service ServiceModel(cloudwatch)` for `PutMetricAlarm`. I stopped the apply after repeated retries. This is a concrete LocalStack 3.4.0 compatibility blocker for the current test environment, so the provider constraint stays on 5.x.
 
 These results do not prove an upgrade against existing AWS state. Before changing the version constraint, retest with a LocalStack release that understands the provider's CloudWatch request format, then test refresh and apply with disposable AWS state, inspect changes and replacements, and confirm report and drift outputs. Keep any state migration and provider lock update in that separate change.
+
+## Follow-up on 2026-12-22
+
+I prepared a fresh isolated copy with the provider constraint changed to `~> 6.0`. Terraform selected AWS provider 6.75.0, but the provider download did not complete during this review; I stopped the stalled initialization. Consequently, this attempt produced no new validation, plan, or apply result. The 2026-12-18 LocalStack 3.4.0 CloudWatch failure remains the last completed integration result, and the repository stays on provider 5.x.
+
+LocalStack 2026.03 and later [require an auth token](https://docs.localstack.cloud/aws/customization/other-installations/docker-images/). A repeatable migration test needs a supported emulator image and token (or a tested pre-token image), plus disposable AWS state for refresh and replacement analysis. Do not infer production safety from a no-state plan alone.
