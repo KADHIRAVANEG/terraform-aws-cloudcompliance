@@ -72,7 +72,8 @@ jobs:
         with:
           directory: terraform/
           framework: terraform
-          soft_fail: true
+          baseline: terraform/.checkov.baseline
+          soft_fail: false
           output_format: cli
 
   compliance-check:

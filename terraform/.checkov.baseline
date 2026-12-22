@@ -1,0 +1,121 @@
+{
+    "failed_checks": [
+        {
+            "file": "/main.tf",
+            "findings": [
+                {
+                    "resource": "aws_s3_bucket.compliance_test",
+                    "check_ids": [
+                        "CKV2_AWS_61",
+                        "CKV2_AWS_62",
+                        "CKV_AWS_144",
+                        "CKV_AWS_145",
+                        "CKV_AWS_18"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/modules/access_analyzer/main.tf",
+            "findings": [
+                {
+                    "resource": "module.access_analyzer.aws_iam_role_policy.access_analyzer",
+                    "check_ids": [
+                        "CKV_AWS_355"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/modules/availability/main.tf",
+            "findings": [
+                {
+                    "resource": "module.availability.aws_s3_bucket.availability_logs",
+                    "check_ids": [
+                        "CKV2_AWS_61",
+                        "CKV2_AWS_62",
+                        "CKV_AWS_144",
+                        "CKV_AWS_145",
+                        "CKV_AWS_18"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/modules/encryption/main.tf",
+            "findings": [
+                {
+                    "resource": "module.encryption.aws_kms_key.main",
+                    "check_ids": [
+                        "CKV2_AWS_64"
+                    ]
+                },
+                {
+                    "resource": "module.encryption.aws_s3_bucket.encrypted_data",
+                    "check_ids": [
+                        "CKV2_AWS_61",
+                        "CKV2_AWS_62",
+                        "CKV_AWS_144",
+                        "CKV_AWS_18"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/modules/iam/main.tf",
+            "findings": [
+                {
+                    "resource": "module.iam.aws_iam_policy.least_privilege",
+                    "check_ids": [
+                        "CKV_AWS_290",
+                        "CKV_AWS_355"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/modules/incident_response/main.tf",
+            "findings": [
+                {
+                    "resource": "module.incident_response.aws_cloudwatch_log_group.security_events",
+                    "check_ids": [
+                        "CKV_AWS_158"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/modules/logging/main.tf",
+            "findings": [
+                {
+                    "resource": "module.logging.aws_s3_bucket.audit_logs",
+                    "check_ids": [
+                        "CKV2_AWS_61",
+                        "CKV2_AWS_62",
+                        "CKV_AWS_144",
+                        "CKV_AWS_145",
+                        "CKV_AWS_18"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/modules/networking/main.tf",
+            "findings": [
+                {
+                    "resource": "module.networking.aws_cloudwatch_log_group.flow_log",
+                    "check_ids": [
+                        "CKV_AWS_158"
+                    ]
+                },
+                {
+                    "resource": "module.networking.aws_iam_role_policy.flow_log",
+                    "check_ids": [
+                        "CKV_AWS_290",
+                        "CKV_AWS_355"
+                    ]
+                }
+            ]
+        }
+    ]
+}

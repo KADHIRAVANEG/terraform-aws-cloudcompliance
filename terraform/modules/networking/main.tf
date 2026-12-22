@@ -52,7 +52,7 @@ resource "aws_flow_log" "main" {
 
 resource "aws_cloudwatch_log_group" "flow_log" {
   name              = "/aws/vpc/${var.project_name}-flow-logs"
-  retention_in_days = 90
+  retention_in_days = 365
 
   tags = {
     SOC2Control = "CC7.2"

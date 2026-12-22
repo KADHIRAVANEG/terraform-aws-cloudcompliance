@@ -46,6 +46,23 @@ resource "aws_s3_bucket" "compliance_test" {
     SOC2Control = "CC6.1"
   }
 }
+
+resource "aws_s3_bucket_public_access_block" "compliance_test" {
+  bucket = aws_s3_bucket.compliance_test.id
+
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_versioning" "compliance_test" {
+  bucket = aws_s3_bucket.compliance_test.id
+
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
 module "networking" {
   source             = "./modules/networking"
   project_name       = "cloudcompliance"
