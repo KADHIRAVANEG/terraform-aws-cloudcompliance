@@ -15,3 +15,9 @@ I prepared a fresh isolated copy with the provider constraint changed to `~> 6.0
 LocalStack 2026.03 and later [require an auth token](https://docs.localstack.cloud/aws/customization/other-installations/docker-images/). A repeatable migration test needs a supported emulator image and token (or a tested pre-token image), plus disposable AWS state for refresh and replacement analysis. Do not infer production safety from a no-state plan alone.
 
 The manual `AWS Provider 6 Compatibility Review` workflow now performs the isolated validate and no-state plan on a GitHub runner, then applies a minimal CloudWatch alarm against LocalStack 4.14.0. It tests the specific `PutMetricAlarm` failure seen with LocalStack 3.4.0. It does not migrate existing AWS state or change the repository's provider constraint.
+
+## GitHub runner result on 2026-12-22
+
+[The isolated review run](https://github.com/KADHIRAVANEG/terraform-aws-cloudcompliance/actions/runs/51071602669) initialized AWS provider 6, validated the full configuration, and produced a no-state plan. LocalStack 4.14.0 accepted a minimal CloudWatch alarm; Terraform applied it and a subsequent plan found no changes. This resolves the narrow `PutMetricAlarm` HTTP 500 failure seen with LocalStack 3.4.0.
+
+The full module apply did **not** complete. It created 45 resources, then reached its ten-minute limit with several CloudWatch alarms still in `Still creating` state. LocalStack logged HTTP 200 responses to `PutMetricAlarm`, so this appears to be a post-create read or state convergence problem, but the run does not establish its cause. The timeout interrupted Terraform and prevented an applied-state report. Provider 6 remains deferred until those alarms converge, the full integration path passes, and a refresh/plan against disposable AWS state shows acceptable changes.
