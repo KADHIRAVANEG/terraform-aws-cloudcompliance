@@ -114,7 +114,11 @@ jobs:
             }
           }
           TF
-          timeout 2m terraform -chdir="$RUNNER_TEMP/provider6-smoke" apply -input=false -auto-approve -target=aws_cloudwatch_metric_alarm.tagged
+          if ! timeout 90s terraform -chdir="$RUNNER_TEMP/provider6-smoke" apply -input=false -auto-approve -target=aws_cloudwatch_metric_alarm.tagged; then
+            echo "::error::Tagged alarm readback failed in LocalStack; inspect DescribeAlarms and serializer logs."
+            docker logs provider6-localstack 2>&1 | grep -m 1 "KeyError: 'Tags'" || true
+            exit 1
+          fi
 
       - name: Apply full module against LocalStack
         run: |

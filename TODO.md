@@ -2,7 +2,7 @@
 
 ## Next
 
-- [ ] Complete the AWS provider 6 migration test. LocalStack 4.14.0 accepts `PutMetricAlarm`, but the full apply timed out while alarms remained in `Still creating` state. Investigate alarm read/state convergence, then test refresh against disposable AWS state. See `docs/aws-provider-6-review.md`.
+- [ ] Complete the AWS provider 6 migration test. LocalStack 4.14.0 fails `DescribeAlarms` for tagged alarms with serializer `KeyError: 'Tags'`. Retest with a fixed emulator, then run the full apply and refresh against disposable AWS state. See `docs/aws-provider-6-review.md`.
 
 - [x] Make the pull request audit workflow generate base and proposed `terraform show -json` plans. See `.github/workflows/compliance-pr.yml`.
 - [x] Add standalone security group, RDS cluster, S3 public access, and versioning checks. See `cloudcompliance/policies/aws.py`.
