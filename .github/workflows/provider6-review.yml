@@ -44,7 +44,7 @@ jobs:
       - name: Start LocalStack 4.14.0
         run: |
           set -euo pipefail
-          docker run --rm -d --name provider6-localstack -p 4566:4566 localstack/localstack:4.14.0
+          docker run --rm -d --name provider6-localstack -e DEBUG=1 -p 4566:4566 localstack/localstack:4.14.0
           for attempt in $(seq 1 60); do
             if curl --fail --silent http://localhost:4566/_localstack/health >/dev/null; then
               exit 0
@@ -95,6 +95,30 @@ jobs:
           terraform -chdir="$RUNNER_TEMP/provider6-smoke" init -backend=false -input=false
           timeout 6m terraform -chdir="$RUNNER_TEMP/provider6-smoke" apply -input=false -auto-approve
           terraform -chdir="$RUNNER_TEMP/provider6-smoke" plan -input=false -detailed-exitcode
+
+      - name: Isolate tagged alarm readback
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/provider6-smoke/tagged.tf" <<'TF'
+          resource "aws_cloudwatch_metric_alarm" "tagged" {
+            alarm_name          = "provider6-tagged-probe"
+            comparison_operator = "GreaterThanOrEqualToThreshold"
+            evaluation_periods  = 1
+            metric_name         = "Probe"
+            namespace           = "CloudCompliance/Test"
+            period              = 60
+            statistic           = "Sum"
+            threshold           = 1
+            tags = {
+              Project = "CloudCompliance"
+            }
+          }
+          TF
+          if ! timeout 90s terraform -chdir="$RUNNER_TEMP/provider6-smoke" apply -input=false -auto-approve -target=aws_cloudwatch_metric_alarm.tagged; then
+            echo "::error::Tagged alarm readback failed in LocalStack; inspect DescribeAlarms and serializer logs."
+            docker logs provider6-localstack 2>&1 | grep -m 1 "KeyError: 'Tags'" || true
+            exit 1
+          fi
 
       - name: Apply full module against LocalStack
         run: |
