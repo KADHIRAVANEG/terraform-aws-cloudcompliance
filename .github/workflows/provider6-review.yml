@@ -44,7 +44,7 @@ jobs:
       - name: Start LocalStack 4.14.0
         run: |
           set -euo pipefail
-          docker run --rm -d --name provider6-localstack -e DEBUG=1 -e PROVIDER_OVERRIDE_CLOUDWATCH=v1 -p 4566:4566 localstack/localstack:4.14.0
+          docker run --rm -d --name provider6-localstack -e DEBUG=1 -p 4566:4566 localstack/localstack:4.14.0
           for attempt in $(seq 1 60); do
             if curl --fail --silent http://localhost:4566/_localstack/health >/dev/null; then
               exit 0
